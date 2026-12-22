@@ -1,0 +1,108 @@
+# Builds Thornholt for iOS on a GitHub-hosted Mac and uploads it to TestFlight.
+# Runs on every push to main, or by hand from the Actions tab ("Run workflow").
+#
+# Needs 3 repository secrets (Settings > Secrets and variables > Actions):
+#   ASC_KEY_ID     - App Store Connect API key ID (Admin access, so Xcode can manage cloud signing)
+#   ASC_ISSUER_ID  - the Issuer ID shown above your keys in App Store Connect > Users and Access > Integrations
+#   ASC_KEY_P8     - the full text of the AuthKey_XXXXXX.p8 file, including the BEGIN/END lines
+name: TestFlight
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: testflight
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.6.1-stable
+  TEMPLATES_DIR: 4.6.1.stable
+  APP_NAME: Thornholt
+  TEAM_ID: G2FB4HUCCR
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot export templates
+        id: tplcache
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Application Support/Godot/export_templates/${{ env.TEMPLATES_DIR }}
+          key: godot-ios-templates-${{ env.GODOT_VERSION }}
+
+      - name: Install Godot
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          unzip -q godot.zip
+          echo "GODOT=$PWD/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+      - name: Install iOS export template
+        if: steps.tplcache.outputs.cache-hit != 'true'
+        run: |
+          TPL="$HOME/Library/Application Support/Godot/export_templates/${TEMPLATES_DIR}"
+          mkdir -p "$TPL"
+          curl -sSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q -j templates.tpz "templates/ios.zip" "templates/version.txt" -d "$TPL"
+          rm templates.tpz
+
+      - name: Export Xcode project from Godot
+        run: |
+          "$GODOT" --headless --path . --import || true
+          mkdir -p build/ios
+          "$GODOT" --headless --path . --export-release "iOS" "build/ios/${APP_NAME}.ipa"
+          test -d "build/ios/${APP_NAME}.xcodeproj"
+          # Let Xcode's automatic (cloud) signing pick the right certificate.
+          sed -i '' -e 's/"iPhone Distribution"/"Apple Development"/g' -e 's/"iPhone Developer"/"Apple Development"/g' "build/ios/${APP_NAME}.xcodeproj/project.pbxproj"
+
+      - name: Write App Store Connect API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: Archive
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild archive \
+            -project "build/ios/${APP_NAME}.xcodeproj" \
+            -scheme "${APP_NAME}" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/${APP_NAME}.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="${TEAM_ID}" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/${APP_NAME}.xcarchive" \
+            -exportOptionsPlist ci/ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Uploaded build ${{ github.run_number }}. It shows up in TestFlight after Apple finishes processing (usually 5-30 minutes)."
+
+      - name: Clean up key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

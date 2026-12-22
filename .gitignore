@@ -1,0 +1,15 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+*.apk
+*.aab
+*.ipa
+*.pck
+*.zip
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*.tmp
+.vscode/
