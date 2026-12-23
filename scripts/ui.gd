@@ -35,6 +35,15 @@ var new_btn: Button
 var sail_btn: Button
 var tasks_btn: Button
 var hud_key := ""
+var vbar: PanelContainer
+var vbar_icon: Control
+var vbar_name: Label
+var vbar_job: Label
+var vbar_act: Label
+var vbar_prog: ProgressBar
+var vbar_extra: Label
+var vbar_follow: Button
+var vbar_v = null
 var ev_card: PanelContainer
 var title_card: PanelContainer
 var chip_vals: Dictionary = {}
@@ -365,6 +374,7 @@ func _ready() -> void:
 	_build_bottom()
 	_build_info()
 	_build_toasts()
+	_build_vbar()
 	_build_hold()
 	_build_modal()
 	_build_title()
@@ -848,6 +858,140 @@ func show_info(sel: Dictionary) -> void:
 		var bb: Dictionary = cancel_b
 		cb.pressed.connect(func(): game.cancel_blueprint(bb))
 		info_box.add_child(cb)
+
+# ---------------- villager info bar (tap a villager; doesn't interrupt them)
+class JobIcon extends Control:
+	var game
+	var v = null
+	func _draw() -> void:
+		if v == null or game == null:
+			return
+		var P = load("res://scripts/painter.gd")
+		var pt = P.new(self, null)
+		game._job_badge(pt, size * 0.5, v, false)
+
+func _build_vbar() -> void:
+	vbar = PanelContainer.new()
+	vbar.visible = false
+	vbar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	vbar.offset_left = 10
+	vbar.offset_right = -10
+	vbar.offset_bottom = -118 - bottom_inset
+	vbar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	root.add_child(vbar)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	vbar.add_child(hb)
+	vbar_icon = JobIcon.new()
+	vbar_icon.game = game
+	vbar_icon.custom_minimum_size = Vector2(62, 62)
+	vbar_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(vbar_icon)
+	var mid := VBoxContainer.new()
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid.add_theme_constant_override("separation", 2)
+	hb.add_child(mid)
+	vbar_name = _head(_label("", 24))
+	mid.add_child(vbar_name)
+	vbar_job = _label("", 20, "6b4a2a")
+	mid.add_child(vbar_job)
+	vbar_act = _label("", 22, INK, true)
+	vbar_act.custom_minimum_size = Vector2(300, 0)
+	mid.add_child(vbar_act)
+	vbar_prog = ProgressBar.new()
+	vbar_prog.show_percentage = false
+	vbar_prog.max_value = 1.0
+	vbar_prog.custom_minimum_size = Vector2(0, 10)
+	mid.add_child(vbar_prog)
+	vbar_extra = _label("", 19, "6b5440", true)
+	vbar_extra.custom_minimum_size = Vector2(300, 0)
+	mid.add_child(vbar_extra)
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 6)
+	hb.add_child(side)
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 6)
+	side.add_child(nav)
+	for d in [[-1, "<"], [1, ">"]]:
+		var b := Button.new()
+		b.text = d[1]
+		b.custom_minimum_size = Vector2(56, 56)
+		b.focus_mode = Control.FOCUS_NONE
+		var st: int = d[0]
+		b.pressed.connect(func(): game.cycle_villager(st))
+		nav.add_child(b)
+	var x := Button.new()
+	x.text = "X"
+	x.custom_minimum_size = Vector2(56, 56)
+	x.focus_mode = Control.FOCUS_NONE
+	x.pressed.connect(func():
+		game.sel = {}
+		game.follow_v = null
+		close_vbar())
+	nav.add_child(x)
+	vbar_follow = Button.new()
+	vbar_follow.text = "Follow"
+	vbar_follow.toggle_mode = true
+	vbar_follow.theme_type_variation = "Toggle"
+	vbar_follow.custom_minimum_size = Vector2(180, 52)
+	vbar_follow.focus_mode = Control.FOCUS_NONE
+	vbar_follow.pressed.connect(func():
+		if vbar_v != null:
+			game.toggle_follow(vbar_v))
+	side.add_child(vbar_follow)
+
+func show_vbar(v: Dictionary) -> void:
+	hide_tray()
+	var was_open := vbar.visible
+	vbar_v = v
+	vbar_icon.v = v
+	vbar.visible = true
+	update_vbar()
+	if not was_open:
+		_pop_in(vbar, 0.0, 0.92)
+
+func close_vbar() -> void:
+	if vbar != null:
+		vbar.visible = false
+	vbar_v = null
+
+func update_vbar() -> void:
+	if vbar == null or not vbar.visible:
+		return
+	var v = vbar_v
+	if v == null or not game.S.villagers.has(v):
+		close_vbar()
+		return
+	var S: Dictionary = game.S
+	var agev := int(v.get("age", 25))
+	var stage := " (child)" if game.is_child(v) else (" (elder)" if game.is_elder(v) else "")
+	vbar_name.text = "%s, %d%s" % [v.name, agev, stage]
+	var jt: String = v.job.t
+	vbar_job.text = Defs.JOBNAME.get(jt, "Resting")
+	var act: Dictionary = game.activity_of(v)
+	vbar_act.text = act.text
+	vbar_prog.visible = float(act.p) >= 0.0
+	if vbar_prog.visible:
+		vbar_prog.value = float(act.p)
+	var extra: Array = []
+	var cr = v.carry
+	if cr != null and cr.type != "body":
+		extra.append("Carrying %d %s" % [int(cr.n), Defs.RESNAME.get(cr.type, cr.type)])
+	var pid := int(v.get("partner", 0))
+	if pid != 0 and game._villager_by_id(pid) != null:
+		extra.append("Married to %s" % game._villager_by_id(pid).name)
+	if float(v.get("inspired", 0.0)) > S.clock:
+		extra.append("Inspired: working faster")
+	if float(v.get("sick", 0.0)) > S.clock:
+		extra.append("Sick in bed")
+	var rq = game.request_of(v)
+	if rq != null:
+		extra.append("Wants: %s (+%d gold)" % [rq.text, int(rq.gold)])
+	if extra.is_empty():
+		extra.append("Drag them onto something to give a new job.")
+	vbar_extra.text = "  ·  ".join(extra)
+	vbar_follow.set_pressed_no_signal(game.follow_v == v)
+	vbar_icon.queue_redraw()
 
 func close_info() -> void:
 	if info:

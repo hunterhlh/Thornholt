@@ -167,6 +167,11 @@ func _heights() -> void:
 			h -= 0.03 * sf
 			h -= 0.55 * _ss(0.32, 1.0, wf)
 			h -= 0.35 * _ss(0.55, 0.95, _bil(wat_b, px, py))
+			# beyond the playable map the land slopes away into the open sea
+			var dout := maxf(maxf(-px, px - W), maxf(-py, py - H))
+			if dout > -1.0:
+				var ragged := dout + nw.get_noise_2d(px * 0.6, py * 0.6) * 1.6
+				h = lerpf(h, -1.6, _ss(0.0, 5.0, ragged))
 			hgt[j * gw + i] = h
 
 ## raw terrain height at a tile-space point

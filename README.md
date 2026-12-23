@@ -30,6 +30,9 @@ The iOS export settings live in `export_presets.cfg`: Team G2FB4HUCCR, iPhone, p
 
 ## How to play
 
+- **Tap a villager** to open their info bar: name, age, job, what they're doing right now with a progress bar, what they're carrying, and any request. Tapping never interrupts their work. Use < > to flip through villagers, or Follow to keep the camera on them.
+- Every villager has a **job badge** over their head, with a green ring that fills as they finish the current task.
+- **Camera:** drag (with a little momentum) and pinch to zoom, from close-up all the way out to the whole island.
 - **Drag a villager** onto something to give them work. A tree makes them a woodcutter, a rock a quarryman, a bramble a forager, the water a fisher. A blueprint makes them a builder. The sawmill or mason's yard makes them a craftsman. A wheat field makes them a farmer. A watchtower makes them a knight. A body makes them a gravedigger.
 - **Build**: tap Build, pick a building, drag the blueprint into place, tap **Place**, then drag villagers onto it.
 - **Food**: everyone eats 2 food at dawn. After a second hungry dawn, villagers start dying.

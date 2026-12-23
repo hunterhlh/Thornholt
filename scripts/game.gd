@@ -34,6 +34,8 @@ var font: Font
 var world3d
 var shop
 var pause_at := 0.0
+var fling := Vector2.ZERO
+var follow_v = null
 var popup_queue: Array = []
 var overlay: Node2D
 var ui
@@ -70,6 +72,9 @@ func _ready() -> void:
 	add_child(ui)
 	world3d.setup(self)
 	autotest = "--autotest" in OS.get_cmdline_user_args() or "--shots" in OS.get_cmdline_user_args()
+	if "--zoomtest" in OS.get_cmdline_user_args():
+		_run_zoomtest.call_deferred()
+		return
 	if "--dump" in OS.get_cmdline_user_args():
 		_run_dump.call_deferred()
 		return
@@ -561,6 +566,7 @@ func set_work(v: Dictionary, kind: String, dur: float) -> void:
 	v.state = "work"
 	v.work = kind
 	v.t = dur
+	v.t0 = dur
 
 func workers_at(b: Dictionary, except = null) -> int:
 	var n := 0
@@ -1445,6 +1451,9 @@ func remove_villager(v: Dictionary) -> void:
 	if sel.get("v") == v:
 		sel = {}
 		ui.close_info()
+		ui.close_vbar()
+	if follow_v == v:
+		follow_v = null
 	if held == v:
 		held = null
 		hover = null
@@ -2341,19 +2350,26 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 		drag = {"mode": "ghost", "id": idx}
 		move_ghost(pointer_world)
 		return
+	fling = Vector2.ZERO
 	var v = hit_villager(pointer_world)
 	if v != null:
-		held = v
-		v.state = "held"
-		v.path = []
-		v.work = ""
-		drag = {"mode": "hold", "id": idx}
-		hover = resolve_target(pointer_world, v)
-		sel = {}
-		ui.close_info()
-		ui.hide_tray()
+		# Don't disturb them yet: a tap selects, only a real drag picks them up.
+		drag = {"mode": "press_v", "id": idx, "v": v, "start": pos}
 		return
-	drag = {"mode": "pan", "id": idx, "moved": 0.0, "last": pos}
+	drag = {"mode": "pan", "id": idx, "moved": 0.0, "last": pos, "t": Time.get_ticks_msec(), "vel": Vector2.ZERO}
+
+func _begin_hold(v: Dictionary, idx: int) -> void:
+	follow_v = null
+	held = v
+	v.state = "held"
+	v.path = []
+	v.work = ""
+	drag = {"mode": "hold", "id": idx}
+	hover = resolve_target(pointer_world, v)
+	sel = {}
+	ui.close_info()
+	ui.close_vbar()
+	ui.hide_tray()
 
 func _touch_move(idx: int, pos: Vector2) -> void:
 	if touches.has(idx):
@@ -2372,6 +2388,9 @@ func _touch_move(idx: int, pos: Vector2) -> void:
 	pointer_screen = pos
 	pointer_world = screen_to_world(pos)
 	match mode:
+		"press_v":
+			if pos.distance_to(drag.start) > 16.0 and S.villagers.has(drag.v) and drag.v.state != "sleep":
+				_begin_hold(drag.v, idx)
 		"hold":
 			hover = resolve_target(pointer_world, held)
 		"ghost":
@@ -2381,7 +2400,12 @@ func _touch_move(idx: int, pos: Vector2) -> void:
 			drag.last = pos
 			drag.moved += dv.length()
 			if drag.moved > 8.0:
+				follow_v = null
 				world3d.pan_screen(dv)
+				var now_ms: int = Time.get_ticks_msec()
+				var dtm := maxf(1.0, float(now_ms - int(drag.t))) / 1000.0
+				drag.vel = (drag.vel as Vector2).lerp(dv / dtm, 0.35)
+				drag.t = now_ms
 
 func _touch_up(idx: int, pos: Vector2, canceled: bool) -> void:
 	touches.erase(idx)
@@ -2406,11 +2430,82 @@ func _touch_up(idx: int, pos: Vector2, canceled: bool) -> void:
 					drop_villager(v, screen_to_world(pos) + Vector2(0, 4))
 		"ghost":
 			drag = {}
+		"press_v":
+			var pv = drag.v
+			drag = {}
+			if not canceled and pv != null and S.villagers.has(pv):
+				select_villager(pv)
 		"pan":
 			var moved: float = drag.moved
+			var since: int = Time.get_ticks_msec() - int(drag.t)
+			if moved > 10.0 and since < 90:
+				fling = drag.vel
 			drag = {}
 			if moved < 10.0 and not canceled:
 				_tap(screen_to_world(pos))
+
+func select_villager(v: Dictionary) -> void:
+	sel = {"v": v}
+	ui.close_info()
+	ui.show_vbar(v)
+
+func cycle_villager(step: int) -> void:
+	var list: Array = S.villagers.filter(func(o): return o.state != "sleep")
+	if list.is_empty():
+		return
+	var cur = sel.get("v")
+	var i: int = list.find(cur)
+	var nv: Dictionary = list[posmod(i + step, list.size())]
+	select_villager(nv)
+	world3d.focus = Vector2(nv.x, nv.y)
+	world3d.clamp_focus()
+
+func toggle_follow(v: Dictionary) -> void:
+	follow_v = null if follow_v == v else v
+
+func activity_of(v: Dictionary) -> Dictionary:
+	# what the villager is doing right now, plus a 0..1 progress (or -1)
+	var j: Dictionary = v.job
+	var cr = v.carry
+	match String(v.state):
+		"sleep":
+			return {"text": "Asleep", "p": -1.0}
+		"held":
+			return {"text": "Being carried by your hand", "p": -1.0}
+		"work":
+			var t0: float = float(v.get("t0", 0.0))
+			var p: float = clampf(1.0 - float(v.t) / t0, 0.0, 1.0) if t0 > 0.0 else -1.0
+			var w: String = v.work
+			var txt: String = {"chop": "Chopping a tree", "mine": "Quarrying stone", "pick": "Picking berries", "fish": "Fishing",
+				"plant": "Sowing seed", "tend": "Tending the crops", "harvest": "Reaping the wheat", "dig": "Digging a grave",
+				"lift": "Lifting the body"}.get(w, "Working")
+			if w == "craft":
+				var b = BLDS.get(int(j.get("b", 0)))
+				txt = "Sawing planks" if b != null and b.type == "mill" else "Cutting stone blocks"
+			return {"text": txt, "p": p}
+		"construct":
+			var b = BLDS.get(int(j.get("b", 0)))
+			if b != null:
+				return {"text": "Building the %s" % Defs.B[b.type].name.to_lower(), "p": float(b.get("prog", 0.0))}
+		"walk":
+			var task: String = v.task
+			match task:
+				"deposit":
+					if cr != null:
+						return {"text": "Hauling %d %s to storage" % [int(cr.n), Defs.RESNAME.get(cr.type, cr.type)], "p": -1.0}
+				"deliver":
+					if cr != null:
+						return {"text": "Delivering %d %s to the site" % [int(cr.n), Defs.RESNAME.get(cr.type, cr.type)], "p": -1.0}
+				"inter":
+					return {"text": "Carrying the body to the graveyard", "p": -1.0}
+			var walk_txt: String = {"gather": "Heading to work", "take": "Fetching building materials", "construct": "Going to build",
+				"farm": "Walking to the field", "fish": "Walking to the shore", "home": "Going home for the night", "patrol": "On patrol",
+				"wander": "Strolling about", "lift": "Going to the body", "craft": "Going to the workshop"}.get(task, "Walking")
+			return {"text": walk_txt, "p": -1.0}
+	var bb = v.bubble
+	if bb != null:
+		return {"text": "\"%s\"" % bb.text, "p": -1.0}
+	return {"text": "Taking a breather", "p": -1.0}
 
 func _tap(w: Vector2) -> void:
 	var bd = body_at_world(w)
@@ -2420,8 +2515,7 @@ func _tap(w: Vector2) -> void:
 		return
 	var v = hit_villager(w)
 	if v != null:
-		sel = {"v": v}
-		ui.show_info(sel)
+		select_villager(v)
 		return
 	var b = building_at_world(w)
 	if b != null:
@@ -2582,16 +2676,63 @@ func _process(delta: float) -> void:
 			ui.toast("Daily task done: " + t, "good")
 		check_quest()
 		ui.update_hud()
-		if not sel.is_empty():
+		if not sel.is_empty() and not sel.has("v"):
 			ui.show_info(sel)
 	save_timer += dt
 	if save_timer > 20.0:
 		save_timer = 0.0
 		save_game()
+	if fling.length() > 20.0 and drag.is_empty():
+		world3d.pan_screen(fling * dt)
+		fling *= exp(-5.0 * dt)
+	else:
+		fling = Vector2.ZERO
+	if follow_v != null:
+		if S.villagers.has(follow_v) and follow_v.state != "sleep":
+			var tgt := Vector2(follow_v.x, follow_v.y)
+			world3d.focus = world3d.focus.lerp(tgt, 1.0 - exp(-4.0 * dt))
+			world3d.clamp_focus()
+		else:
+			follow_v = null
+	ui.update_vbar()
 	world3d.sync(delta)
 	overlay.queue_redraw()
 
 # =========================================================== overlay (screen-space, over the 3D world)
+const BADGE := {"wood": ["icon", "wood"], "stone": ["icon", "stone"], "berry": ["icon", "food"], "fish": ["art", "fish"],
+	"farm": ["art", "seed"], "build": ["art", "hammer"], "guard": ["art", "sword"], "bury": ["icon", "grave"],
+	"craft": ["icon", "plank"], "none": ["text", "zz"], "child": ["text", "~"]}
+
+func _job_badge(pt, c: Vector2, v: Dictionary, selected: bool) -> void:
+	var jt: String = v.job.t
+	if v.state == "held":
+		return
+	var r := 21.0 if not selected else 25.0
+	pt.set_base(Transform2D.IDENTITY)
+	var ring := Color("f2d27a") if selected else Color("2a1a0e")
+	pt.circ(c, r + 2.5, ring)
+	pt.circ(c, r, Color(Defs.JOBCOL.get(jt, "c9bca0")).lightened(0.15))
+	var spec: Array = BADGE.get(jt, ["text", "?"])
+	var kind: String = spec[1]
+	if jt == "craft":
+		var b = BLDS.get(int(v.job.get("b", 0)))
+		kind = "brick" if b != null and b.type == "mason" else "plank"
+	var sz := Vector2(r, r) * 1.5
+	match String(spec[0]):
+		"icon":
+			pt.set_base(Transform2D(0.0, Vector2.ONE, 0.0, c - sz * 0.5))
+			pt.icon(kind, sz)
+		"art":
+			pt.set_base(Transform2D(0.0, Vector2.ONE, 0.0, c - sz * 0.5))
+			pt.event_art(kind, sz)
+		_:
+			pt.text(c + Vector2(0, 7), kind, 20, Color("2a1a0e"))
+	pt.set_base(Transform2D.IDENTITY)
+	# little progress arc while working
+	var act: Dictionary = activity_of(v)
+	if float(act.p) >= 0.0:
+		pt.ci.draw_arc(c, r + 5.5, -PI / 2, -PI / 2 + TAU * float(act.p), 32, Color("8fd16a"), 4.0, true)
+
 func _draw_overlay(ci: CanvasItem) -> void:
 	if S.is_empty() or world3d == null:
 		return
@@ -2606,9 +2747,13 @@ func _draw_overlay(ci: CanvasItem) -> void:
 		var sp: Vector2 = world3d.world_to_screen(Vector2(v.x, v.y), h)
 		if sp.x < -50 or sp.y < -50 or sp.x > vs.x + 50 or sp.y > vs.y + 50:
 			continue
+		if float(world3d.zoom) >= 0.55:
+			var bp: Vector2 = world3d.world_to_screen(Vector2(v.x, v.y), h + 0.55)
+			_job_badge(pt, bp, v, sel.get("v") == v)
+			pt.set_base(Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO))
 		var bb = v.bubble
 		if bb != null:
-			pt.bubble(sp / k + Vector2(0, -4), bb.text)
+			pt.bubble(sp / k + Vector2(0, -16), bb.text)
 		elif request_of(v) != null:
 			var c := sp / k + Vector2(0, -10 + sin(anim * 4.0) * 1.5)
 			pt.circ(c, 6.5, Color("2a1a0e"))
@@ -2812,18 +2957,48 @@ func _run_autotest() -> void:
 			continue
 		tried += 1
 		_touch_down(0, sp)
+		_touch_move(0, sp + Vector2(30, 0))
 		if held == v:
 			grabbed += 1
-		_touch_up(0, sp, true)
+		_touch_up(0, sp + Vector2(30, 0), true)
 	print("AUTOTEST: 3D pick grabbed %d/%d on-screen villagers (viewport %s)" % [grabbed, tried, str(vp)])
 	var trn = _nearest_node("tree")
 	var vv: Dictionary = S.villagers[0]
 	var vsp: Vector2 = world3d.world_to_screen(Vector2(vv.x, vv.y), 0.3)
 	var tsp: Vector2 = world3d.world_to_screen(Vector2(trn.x * T + 16, trn.y * T + 24), 0.0)
 	_touch_down(0, vsp)
+	_touch_move(0, vsp + Vector2(25, 0))
 	_touch_move(0, tsp)
 	_touch_up(0, tsp, false)
 	print("AUTOTEST: 3D drag-drop onto tree -> job=", vv.job.t, " screen ", vsp, " -> ", tsp)
+	# a tap must NOT interrupt work
+	_sim_seconds(6.0)
+	var st0: String = vv.state
+	var work0: String = vv.work
+	var job0: String = vv.job.t
+	vsp = world3d.world_to_screen(Vector2(vv.x, vv.y), 0.3)
+	_touch_down(0, vsp)
+	_touch_up(0, vsp + Vector2(3, 2), false)
+	print("AUTOTEST: tap keeps working state %s->%s work %s->%s job %s->%s selected=%s vbar=%s" % [st0, vv.state, work0, vv.work, job0, vv.job.t, str(sel.get("v") == vv), str(ui.vbar.visible)])
+	print("AUTOTEST: activity=", activity_of(vv))
+	ui.update_vbar()
+	cycle_villager(1)
+	print("AUTOTEST: cycle selected another=", sel.get("v") != vv)
+	toggle_follow(sel.get("v"))
+	world3d.focus = Vector2(100, 100)
+	for i in 30:
+		await get_tree().process_frame
+	print("AUTOTEST: follow moved camera=", world3d.focus.distance_to(Vector2(100, 100)) > 50.0)
+	follow_v = null
+	ui.close_vbar()
+	sel = {}
+	# zoom all the way out: whole map should fit
+	world3d.zoom_at(vp * 0.5, 0.01)
+	var tl: Vector2 = world3d.screen_to_world(Vector2(0, vp.y * 0.5))
+	var tr2: Vector2 = world3d.screen_to_world(Vector2(vp.x, vp.y * 0.5))
+	print("AUTOTEST: min zoom=", world3d.zoom, " view width tiles=", (tr2.x - tl.x) / T, " map W=", W)
+	world3d.zoom = 1.7
+	world3d.clamp_focus()
 	var w0: Vector2 = world3d.screen_to_world(vp * 0.5)
 	var back: Vector2 = world3d.world_to_screen(w0, world3d.ground_height(w0))
 	print("AUTOTEST: center roundtrip err px=", back.distance_to(vp * 0.5))
@@ -3335,8 +3510,22 @@ func _run_shots() -> void:
 	start_placing("mill")
 	await _shot("09_placing")
 	stop_placing()
-	world3d.zoom = 0.55
+	world3d.zoom = 0.17
+	world3d.clamp_focus()
 	await _shot("10_zoomed_out")
+	world3d.zoom = 0.5
+	world3d.clamp_focus()
+	await _shot("10b_mid_zoom")
+	world3d.zoom = 1.9
+	for sv in S.villagers:
+		if sv.state == "work" or sv.state == "walk":
+			world3d.focus = Vector2(sv.x, sv.y - 20)
+			world3d.clamp_focus()
+			select_villager(sv)
+			break
+	await _shot("26_vbar")
+	ui.close_vbar()
+	sel = {}
 	modal = true
 	ui.show_land_claimed(S.land_name, int(S.day), S.villagers.size(), 2)
 	await _shot("11_claimed")
@@ -3392,6 +3581,17 @@ func _run_shots() -> void:
 	ui.close_info()
 	_show_menu()
 	await _shot("14_menu")
+	get_tree().quit()
+
+func _run_zoomtest() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://shots"))
+	new_game()
+	modal = false
+	ui.title_root.visible = false
+	for z in [0.17, 0.3, 0.6]:
+		world3d.zoom = z
+		world3d.clamp_focus()
+		await _shot("z_%d" % int(z * 100))
 	get_tree().quit()
 
 func _run_dump() -> void:

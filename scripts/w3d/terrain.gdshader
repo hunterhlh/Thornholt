@@ -70,7 +70,7 @@ void fragment() {
 	c = mix(c, snc, sn);
 	// soft vignette outside the playable map
 	vec2 o = max(max(-tp, tp - msize), vec2(0.0));
-	float out_k = smoothstep(0.0, 9.0, length(o) + (n.r - 0.5) * 3.0);
+	float out_k = smoothstep(2.5, 7.0, length(o) + (n.r - 0.5) * 3.0);
 	c = mix(c, edge_col, out_k * 0.85);
 	ALBEDO = to_lin(c);
 	ROUGHNESS = 1.0;

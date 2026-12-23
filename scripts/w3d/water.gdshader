@@ -36,8 +36,8 @@ void fragment() {
 	float ic = smoothstep(0.0, 0.08, ice * 0.75 - d + (a.r - 0.5) * 0.25);
 	col = mix(col, mix(vec3(0.78, 0.86, 0.92), vec3(0.9, 0.95, 0.98), b.g), ic);
 	vec2 o = max(max(-tp, tp - msize), vec2(0.0));
-	float out_k = smoothstep(0.0, 9.0, length(o) + (a.r - 0.5) * 3.0);
-	col = mix(col, edge_col, out_k * 0.85);
+	float out_k = smoothstep(3.0, 17.0, length(o) + (a.r - 0.5) * 3.0);
+	col = mix(col, edge_col, out_k);
 	ALBEDO = to_lin(col);
 	NORMAL_MAP = normalize(vec3(nn * (0.55 * (1.0 - ic)), 1.0)) * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = 1.0;

@@ -14,7 +14,7 @@ const T := 32.0
 const PITCH_DEG := 41.0
 const FOV := 30.0
 const TILES_ACROSS := 11.0
-const ZMIN := 0.5
+const ZMIN := 0.17
 const ZMAX := 3.0
 
 const SH_SOLID = preload("res://scripts/w3d/solid.gdshader")
@@ -66,6 +66,8 @@ var mats: Dictionary = {}
 # scene parts
 var ground_mi: MeshInstance3D
 var water_mi: MeshInstance3D
+var ocean_mi: MeshInstance3D
+var ocean_mat: StandardMaterial3D
 var bridge_mi: MeshInstance3D
 var cover_mis: Array = []
 var nat_root: Node3D
@@ -152,8 +154,21 @@ func setup(g) -> void:
 	ground_mi.material_override = m_terrain
 	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground_mi)
+	# open sea around the map, so each land reads as an island across the water
+	ocean_mat = StandardMaterial3D.new()
+	ocean_mat.albedo_color = Color(0.13, 0.3, 0.42)
+	ocean_mat.roughness = 0.35
+	ocean_mat.metallic_specular = 0.6
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1400, 1400)
+	ocean_mi = MeshInstance3D.new()
+	ocean_mi.mesh = pm
+	ocean_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ocean_mi.position = Vector3(W * 0.5, Terrain.WATER_Y - 0.025, H * 0.5)
+	add_child(ocean_mi)
 	water_mi = MeshInstance3D.new()
 	water_mi.material_override = m_water
+	ocean_mi.material_override = m_water
 	water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water_mi)
 	bridge_mi = MeshInstance3D.new()
@@ -315,8 +330,11 @@ func _update_cam() -> void:
 	cam.transform = Transform3D(Basis(Vector3.RIGHT, -p), tgt + Vector3(0, sin(p), cos(p)) * d)
 	if sun != null:
 		sun.directional_shadow_max_distance = d + 14.0
+		sun.shadow_enabled = d < 75.0
+	cam.far = d + 140.0
+	cam.near = clampf(d * 0.02, 0.3, 4.0)
 	if env != null:
-		env.fog_density = 0.11 / d
+		env.fog_density = 0.11 / d * clampf(zoom / 0.6, 0.3, 1.0)
 
 func _ray_plane(sp: Vector2, h: float) -> Vector3:
 	var o := cam.project_ray_origin(sp)
@@ -378,7 +396,7 @@ func clamp_focus() -> void:
 	var dt := f3.z - top.z
 	var db := bot.z - f3.z
 	var hw := f3.x - lft.x
-	var margin := 1.0
+	var margin := 3.0
 	var fx := focus.x / T
 	var fy := focus.y / T
 	if W + margin * 2.0 <= hw * 2.0:
@@ -498,6 +516,8 @@ func _update_look(force: bool = false) -> void:
 		m_nature.set_shader_parameter(k, look[k])
 	m_water.set_shader_parameter("shallow", look.shallow)
 	m_water.set_shader_parameter("deep", look.deep)
+	if ocean_mat != null:
+		ocean_mat.albedo_color = Color(look.deep).lightened(0.1)
 	m_water.set_shader_parameter("foam", look.foam)
 	m_water.set_shader_parameter("ice", look.ice * (1.0 if biome == 3 else 0.6))
 	m_solid.set_shader_parameter("snow", look.snow)
@@ -546,8 +566,8 @@ func _update_light() -> void:
 	var amb := amb_day.lerp(Color(0.62, 0.5, 0.48), clampf(dusk, 0, 1) * 0.4).lerp(Color(0.26, 0.32, 0.56), nk)
 	env.ambient_light_color = amb
 	env.ambient_light_energy = lerpf(0.7, 0.55, nk)
-	var edge := Color(0.16, 0.2, 0.17).lerp(Color(0.9, 0.92, 0.95), snow * 0.0)
-	env.background_color = Color(0.12, 0.15, 0.13).lerp(Color(0.03, 0.04, 0.08), nk)
+	var edge := ocean_mat.albedo_color if ocean_mat != null else Color(0.13, 0.3, 0.42)
+	env.background_color = Color(0.14, 0.27, 0.36).lerp(Color(0.03, 0.04, 0.08), nk)
 	m_terrain.set_shader_parameter("edge_col", edge)
 	m_water.set_shader_parameter("edge_col", edge)
 	env.fog_light_color = Color(0.72, 0.76, 0.82).lerp(Color(0.85, 0.6, 0.45), clampf(dusk, 0, 1) * 0.5).lerp(Color(0.1, 0.12, 0.22), nk)
