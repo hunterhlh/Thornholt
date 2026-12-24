@@ -923,6 +923,9 @@ func building_body(b: Dictionary, t: float, night: bool) -> void:
 		"tower": _b_tower(x, y, w, h, t, night, sd)
 		"graveyard": _b_graveyard(x, y, w, h, t, int(b.get("graves", 0)), sd)
 		"castle": _b_castle(x, y, w, h, t, night, sd)
+		"gristmill": _b_gristmill(x, y, w, h, t, night, sd)
+		"bakery": _b_bakery(x, y, w, h, t, night, sd)
+		"smokehouse": _b_smokehouse(x, y, w, h, t, night, sd)
 		_: _b_house(x, y, w, h, t, night, sd)
 
 func _pennant(p: Vector2, t: float, ln: float, k: Color, k2: Color, ph: float) -> void:
@@ -1076,6 +1079,114 @@ func _b_store(x: float, y: float, w: float, h: float, t: float, night: bool, sd:
 	_barrel(Vector2(x + 10, gy + 3), 0.9)
 	_sack(Vector2(x + w - 7, gy + 1))
 	_sack(Vector2(x + w - 3, gy + 2), 0.85)
+
+func _b_gristmill(x: float, y: float, w: float, h: float, t: float, night: bool, sd: int) -> void:
+	# stone tower mill: round fieldstone tower, conical shingle cap, four sails
+	var gy := y + h - 3
+	var cx := x + w * 0.5
+	_shadow_rect(cx - 14, gy - 8, 28, 8)
+	var body := PackedVector2Array([Vector2(cx - 15, gy), Vector2(cx - 11, gy - 34), Vector2(cx + 11, gy - 34), Vector2(cx + 15, gy)])
+	poly(body, col("8e897d"))
+	for i in 9:
+		var yy := gy - 3.5 - i * 3.6
+		var k := i / 9.0
+		var hw := lerpf(15.0, 11.0, k)
+		line(Vector2(cx - hw, yy), Vector2(cx + hw, yy), Color(0, 0, 0, 0.22), 0.6)
+		var off := 3.0 if i % 2 == 0 else 0.0
+		for j in 4:
+			var xx := cx - hw + off + j * hw * 0.5
+			line(Vector2(xx, yy), Vector2(xx, yy - 3.6), Color(0, 0, 0, 0.16), 0.5)
+	poly(PackedVector2Array([Vector2(cx + 4, gy), Vector2(cx + 3, gy - 34), Vector2(cx + 11, gy - 34), Vector2(cx + 15, gy)]), Color(0, 0, 0, 0.16))
+	pl(body, Color(col(INK), 0.8), 0.8)
+	_door(cx, gy, 7, 11, true)
+	_window(cx - 2.5, gy - 25, 5, 5, night, false)
+	# cap
+	var cap := PackedVector2Array([Vector2(cx - 14, gy - 33), Vector2(cx, gy - 48), Vector2(cx + 14, gy - 33)])
+	poly(cap, col("5e4c3a"))
+	poly(PackedVector2Array([Vector2(cx, gy - 48), Vector2(cx + 14, gy - 33), Vector2(cx + 4, gy - 33)]), Color(0, 0, 0, 0.2))
+	for i in 4:
+		var yy := gy - 36 - i * 3.2
+		var hw := 14.0 * (1.0 - (i + 1) * 3.2 / 15.0)
+		line(Vector2(cx - hw, yy), Vector2(cx + hw, yy), Color(0, 0, 0, 0.25), 0.6)
+	pl(cap, Color(col(INK), 0.8), 0.8)
+	# sails
+	var hub := Vector2(cx, gy - 30)
+	var a0 := t * 0.8
+	for i in 4:
+		var a := a0 + i * PI * 0.5
+		var dir := Vector2(cos(a), sin(a))
+		var nrm := Vector2(-dir.y, dir.x)
+		var tip := hub + dir * 26.0
+		line(hub, tip, col("4a3424"), 1.4)
+		var q := PackedVector2Array([hub + dir * 7.0, tip, tip + nrm * 6.0, hub + dir * 7.0 + nrm * 6.0])
+		poly(q, Color(col("e4dcc6"), 0.92))
+		for k in 3:
+			var f := 0.35 + k * 0.22
+			line(hub + dir * (7.0 + 19.0 * f), hub + dir * (7.0 + 19.0 * f) + nrm * 6.0, Color(col("4a3424"), 0.6), 0.5)
+		pl(q, Color(col(INK), 0.7), 0.6)
+	circ(hub, 2.2, col("3a2a1e"))
+	_sack(Vector2(x + w - 6, gy + 1))
+	_sack(Vector2(x + w - 2, gy + 2), 0.8)
+
+func _b_bakery(x: float, y: float, w: float, h: float, t: float, night: bool, sd: int) -> void:
+	# timber bakehouse with a domed brick oven built onto the side
+	var gy := y + h - 3
+	_shadow_rect(x + 5, gy - 16, w - 10, 16)
+	var wall := Rect2(x + 6, gy - 15, w - 22, 15)
+	_timber_wall(wall, col("d2c4a0"), sd, true)
+	_window(x + 10, gy - 11, 5, 5, night)
+	_door(x + 23, gy, 7, 11, false)
+	frame(wall, Color(col(INK), 0.8), 0.8)
+	_gable_roof(x + 6, x + w - 16, gy - 15, 14, 20, 3, "shingle", col("6b5440"), sd)
+	# brick oven dome
+	var oc := Vector2(x + w - 9, gy)
+	ell(oc + Vector2(1, 0.5), 10, 2.4, Color(0, 0, 0, 0.25))
+	var dome := PackedVector2Array()
+	for i in 13:
+		var a := PI + PI * i / 12.0
+		dome.append(oc + Vector2(cos(a) * 9.5, sin(a) * 12.0))
+	poly(dome, col("a45a3a"))
+	for i in 4:
+		line(oc + Vector2(-9, -2.5 - i * 2.6), oc + Vector2(9, -2.5 - i * 2.6), Color(0, 0, 0, 0.18), 0.6)
+	pl(dome, Color(col(INK), 0.8), 0.8)
+	var mouth := PackedVector2Array()
+	for i in 9:
+		var a := PI + PI * i / 8.0
+		mouth.append(oc + Vector2(cos(a) * 4.0, sin(a) * 5.0))
+	poly(mouth, col("2a1408"))
+	circ(oc + Vector2(0, -1.6), 2.0, Color(col("f0a040"), 0.85 + 0.15 * sin(t * 6.0)))
+	_chimney(oc.x - 3, gy - 22, gy - 10)
+	# loaves on a trestle
+	rect(Rect2(x + 3, gy - 4, 9, 1.6), col("6a4e32"))
+	for i in 3:
+		ell(Vector2(x + 5 + i * 2.8, gy - 5), 1.6, 1.0, col("c08a44"))
+
+func _b_smokehouse(x: float, y: float, w: float, h: float, t: float, night: bool, sd: int) -> void:
+	# plank smokehouse with a louvred roof vent, venison hanging on a rack
+	var gy := y + h - 3
+	_shadow_rect(x + 9, gy - 18, w - 18, 18)
+	var wall := Rect2(x + 10, gy - 17, w - 26, 17)
+	_plank_wall(wall, col("5e4632"), sd)
+	rect(Rect2(x + 10, gy - 3, w - 26, 3), col("6c6558"))
+	rect(Rect2(x + 16, gy - 12, 8, 12), col("2e2016"))
+	frame(Rect2(x + 16, gy - 12, 8, 12), col("1c140e"), 0.9)
+	frame(wall, Color(col(INK), 0.8), 0.8)
+	_gable_roof(x + 10, x + w - 16, gy - 17, 13, 18, 3, "shingle", col("4e4236"), sd)
+	var vx := x + 10 + (w - 26) * 0.5
+	rect(Rect2(vx - 4, gy - 34, 8, 5), col("3e3228"))
+	frame(Rect2(vx - 4, gy - 34, 8, 5), Color(col(INK), 0.8), 0.7)
+	for i in 3:
+		var ph := fmod(t * 0.6 + i * 0.33, 1.0)
+		circ(Vector2(vx + sin(t + i) * 2.0 + ph * 4.0, gy - 36 - ph * 14.0), 2.0 + ph * 3.0, Color(0.85, 0.85, 0.85, 0.45 * (1.0 - ph)))
+	# drying rack with venison strips
+	var rx := x + w - 13
+	line(Vector2(rx, gy), Vector2(rx, gy - 13), col("4a3424"), 1.2)
+	line(Vector2(rx + 10, gy), Vector2(rx + 10, gy - 13), col("4a3424"), 1.2)
+	line(Vector2(rx - 1, gy - 12), Vector2(rx + 11, gy - 12), col("4a3424"), 1.2)
+	for i in 4:
+		var mx := rx + 1.6 + i * 2.4
+		poly(PackedVector2Array([Vector2(mx - 0.9, gy - 12), Vector2(mx + 0.9, gy - 12), Vector2(mx + 0.6, gy - 6.5 - (i % 2)), Vector2(mx - 0.6, gy - 6.5 - (i % 2))]), col("8a3a2a"))
+	_logs(x + 2, gy + 1, 2, 0.8)
 
 func _b_mill(x: float, y: float, w: float, h: float, t: float, night: bool, sd: int, busy: bool) -> void:
 	# sawmill: open timber shed with a saw pit, log pile beside
@@ -2083,6 +2194,30 @@ func icon(kind: String, sz: Vector2) -> void:
 				rect(r, col("9a4a30") if i != 1 else col("8a4028"))
 				rect(Rect2(r.position, Vector2(r.size.x, 1.2 * s)), col("b8664a"))
 				frame(r, ink, lw)
+		"wheat":
+			for i in 3:
+				var bx := 7.0 + i * 3.0
+				line(P.call(10, 18.5), P.call(bx, 6.5), col("8a6a2a"), 1.0 * s)
+				for g in 4:
+					var gp: Vector2 = P.call(bx - 0.4 + (g % 2) * 0.8, 3.0 + g * 1.7)
+					ell(gp, 1.1 * s, 1.6 * s, col("d9b450"))
+					ell_line(gp, 1.1 * s, 1.6 * s, ink, 0.6 * s)
+			line(P.call(7, 13.5), P.call(13, 13.5), col("8a3a2a"), 1.6 * s)
+		"flour":
+			var sk := PackedVector2Array([P.call(4, 18), P.call(3.5, 11), P.call(6, 6), P.call(8, 4.5), P.call(12, 4.5), P.call(14, 6), P.call(16.5, 11), P.call(16, 18)])
+			polyo(sk, col("e8e0cc"), ink, lw)
+			poly(PackedVector2Array([P.call(10.5, 18), P.call(14, 6), P.call(16.5, 11), P.call(16, 18)]), Color(0, 0, 0, 0.12))
+			line(P.call(6.5, 6.5), P.call(13.5, 6.5), col("8a6a40"), 1.2 * s)
+			ell(P.call(10, 4), 2.6 * s, 1.2 * s, col("f6f2e6"))
+			line(P.call(7, 12), P.call(13, 12), Color(col("b8a888"), 0.8), 0.8 * s)
+		"meat":
+			ell(P.call(9, 11), 6.6 * s, 5.6 * s, col("8a3226"))
+			ell(P.call(8.4, 10.2), 5.2 * s, 4.0 * s, col("b4483a"))
+			ell(P.call(7, 9), 2.0 * s, 1.2 * s, col("d47a68"))
+			ell_line(P.call(9, 11), 6.6 * s, 5.6 * s, ink, lw)
+			line(P.call(13.5, 14.5), P.call(18, 18.5), col("e6dcc6"), 2.2 * s)
+			circ(P.call(18.2, 18.2), 1.6 * s, col("e6dcc6"))
+			circ(P.call(17.0, 19.2), 1.4 * s, col("e6dcc6"))
 		"food":
 			# a round loaf of bread
 			ell(P.call(10, 12), 8 * s, 6 * s, col("8a5a28"))

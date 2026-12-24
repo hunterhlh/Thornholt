@@ -438,7 +438,7 @@ func _build_top() -> void:
 	row1.add_theme_constant_override("v_separation", 6)
 	row1.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(row1)
-	for k in ["wood", "stone", "plank", "brick", "food", "gold", "dead"]:
+	for k in ["wood", "stone", "plank", "brick", "food", "wheat", "flour", "meat", "gold", "dead"]:
 		chips[k] = _chip("grave" if k == "dead" else k)
 		row1.add_child(chips[k])
 	chips.dead.visible = false
@@ -782,6 +782,15 @@ func show_info(sel: Dictionary) -> void:
 				lines.append("Field: " + ["Empty, needs planting", "Growing %d%%" % int(float(b.get("grow", 0.0)) * 100), "Ready to harvest!"][crop])
 			if d.has("cap"):
 				lines.append("Room for %d villagers." % int(d.cap))
+	elif sel.has("deer"):
+		var dr: Dictionary = sel.deer
+		if not S.get("deer", []).has(dr):
+			close_info()
+			return
+		title = "Red stag" if dr.get("buck", false) else "Red deer"
+		lines.append("Grazing in the wilds. Skittish: it bolts if villagers wander too close.")
+		lines.append("A hunt brings home 3 venison. Smoke it into jerky at a smokehouse.")
+		lines.append("~Drag a villager onto the deer to make them a hunter.")
 	elif sel.has("n"):
 		var n: Dictionary = sel.n
 		if not game.NODES.has(n.id):
@@ -1292,7 +1301,7 @@ func _render_trade() -> void:
 		buy.pressed.connect(func(): _do_trade("buy", kk))
 		row.add_child(buy)
 		trade_rows.add_child(row)
-	var cost := 40 + 10 * int(S.land)
+	var cost: int = game.settlers_cost()
 	var hire := _choice_button("Buy passage for 2 settlers: %d gold" % cost, "They step off the ship and join the village", int(S.res.gold) >= cost)
 	hire.pressed.connect(func(): _do_trade("settlers", ""))
 	trade_rows.add_child(hire)
@@ -1547,7 +1556,7 @@ func _build_title() -> void:
 	for line in ["Press and drag a villager onto a tree, rock, bramble or the water to give them work.",
 			"Tap Build, place a blueprint, then drag villagers onto it.",
 			"Everyone eats at dawn. Without food, the weak die, and the dead must be buried.",
-			"Felled forests grow back slowly. Drag to look around, pinch to zoom."]:
+			"Felled trees never grow back, so plan your forests. Drag to look around, pinch to zoom."]:
 		var l := _label("•  " + line, 22, INK, true)
 		l.custom_minimum_size = Vector2(570, 0)
 		vb.add_child(l)
@@ -1677,7 +1686,7 @@ func update_hud(force: bool = false) -> void:
 	var pop: int = S.villagers.size()
 	var cap: int = game.pop_cap()
 	var night: bool = game.phase() >= 0.8
-	var key := "%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%d,%s,%d,%d,%d" % [r.wood, r.stone, r.plank, r.brick, r.food, pop, cap, int(round(S.morale)), S.day, str(night), S.bodies.size(), str(S.get("land_name", "")), int(r.get("gold", 0)), game.season_idx(), S.get("requests", []).size()]
+	var key := "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%d,%s,%d,%d,%d" % [r.wood, r.stone, r.plank, r.brick, r.food, int(r.get("wheat", 0)), int(r.get("flour", 0)), int(r.get("meat", 0)), pop, cap, int(round(S.morale)), S.day, str(night), S.bodies.size(), str(S.get("land_name", "")), int(r.get("gold", 0)), game.season_idx(), S.get("requests", []).size()]
 	if key == hud_key and not force:
 		return
 	hud_key = key
@@ -1688,6 +1697,11 @@ func update_hud(force: bool = false) -> void:
 	chips.plank.visible = int(r.plank) > 0 or game.count_done("mill") > 0 or int(S.st.get("plank", 0)) > 0
 	chips.brick.visible = int(r.brick) > 0 or game.count_done("mason") > 0 or int(S.st.get("brick", 0)) > 0
 	_res_chip("food", int(r.food), int(r.food) < pop * 2)
+	for k in ["wheat", "flour", "meat"]:
+		_res_chip(k, int(r.get(k, 0)))
+	chips.wheat.visible = int(r.get("wheat", 0)) > 0 or int(S.st.get("harvest", 0)) > 0
+	chips.flour.visible = int(r.get("flour", 0)) > 0 or game.count_done("gristmill") > 0
+	chips.meat.visible = int(r.get("meat", 0)) > 0 or int(S.st.get("deer", 0)) > 0
 	_res_chip("gold", int(r.get("gold", 0)))
 	_set_chip("pop", "%d/%d" % [pop, cap])
 	_set_chip("mood", "%d%%" % int(round(S.morale)), S.morale < 30, "mood" if S.morale >= 40 else "sad")

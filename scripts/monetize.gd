@@ -275,7 +275,7 @@ func ensure_tasks() -> void:
 	var tasks: Array = []
 	for t in pool.slice(0, 3):
 		tasks.append({"kind": t[0], "need": int(t[1]), "label": String(t[2]) % int(t[1]),
-			"base": int(data.life.get(t[0], 0)), "gold": 15 + int(t[1]) % 7 * 2, "done": false})
+			"base": int(data.life.get(t[0], 0)), "gold": 10 + int(t[1]) % 5 * 2, "done": false})
 	data.tasks = tasks
 	save_data()
 

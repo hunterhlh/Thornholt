@@ -4,7 +4,7 @@ extends RefCounted
 const T := 32          # tile size in world pixels
 const W := 56          # map width in tiles
 const H := 42          # map height in tiles
-const DAY := 170.0     # seconds per in-game day at 1x
+const DAY := 230.0     # seconds per in-game day at 1x
 const REG1 := 55.0     # stump -> sapling
 const REG2 := 65.0     # sapling -> grown tree
 const SAVE_PATH := "user://thornholt_save.json"
@@ -16,13 +16,19 @@ const B := {
 	"house": {"name": "Cottage", "w": 2, "h": 2, "cost": {"wood": 8, "stone": 4}, "time": 10.0, "cap": 3,
 		"desc": "A thatched cottage. Room for 3 more villagers."},
 	"farm": {"name": "Wheat field", "w": 3, "h": 3, "cost": {"wood": 8}, "time": 6.0, "walk": true, "farm": true, "max": 2,
-		"desc": "Sow and reap wheat. The best food there is. 2 farmers."},
+		"desc": "Sow and reap wheat. Grind it at a stone mill, then bake it into bread. 2 farmers."},
 	"store": {"name": "Storehouse", "w": 2, "h": 2, "cost": {"wood": 12}, "time": 8.0, "store": true,
 		"desc": "A closer drop-off for gatherers working far afield."},
 	"mill": {"name": "Sawmill", "w": 3, "h": 2, "cost": {"wood": 12, "stone": 6}, "time": 12.0,
-		"craft": ["wood", "plank"], "max": 2, "desc": "Saws 2 wood into 1 plank. 2 workers."},
+		"craft": ["wood", "plank", 2, 1], "max": 2, "desc": "Saws 2 wood into 1 plank. 2 workers."},
 	"mason": {"name": "Mason's yard", "w": 3, "h": 2, "cost": {"wood": 10, "stone": 12}, "time": 12.0,
-		"craft": ["stone", "brick"], "max": 2, "desc": "Dresses 2 stone into 1 cut block. 2 workers."},
+		"craft": ["stone", "brick", 2, 1], "max": 2, "desc": "Dresses 2 stone into 1 cut block. 2 workers."},
+	"gristmill": {"name": "Stone mill", "w": 2, "h": 2, "cost": {"wood": 8, "stone": 16}, "time": 12.0,
+		"craft": ["wheat", "flour", 2, 2], "max": 1, "desc": "Millstones grind 2 wheat into 2 flour. 1 miller."},
+	"bakery": {"name": "Bakery", "w": 2, "h": 2, "cost": {"wood": 10, "stone": 10}, "time": 12.0,
+		"craft": ["flour", "food", 1, 2], "max": 2, "desc": "Bakes 1 flour into 2 loaves of bread. 2 bakers."},
+	"smokehouse": {"name": "Smokehouse", "w": 2, "h": 2, "cost": {"wood": 10, "stone": 6}, "time": 10.0,
+		"craft": ["meat", "food", 1, 2], "max": 1, "desc": "Smokes 1 venison into 2 jerky. Drag a villager onto a deer to hunt. 1 worker."},
 	"well": {"name": "Well", "w": 1, "h": 1, "cost": {"stone": 10, "wood": 2}, "time": 6.0,
 		"desc": "Fresh water lifts spirits a little every day."},
 	"tower": {"name": "Watchtower", "w": 2, "h": 2, "cost": {"wood": 14, "stone": 10}, "time": 14.0, "max": 2, "guard": true,
@@ -34,12 +40,12 @@ const B := {
 	"castle": {"name": "Castle", "w": 4, "h": 4, "cost": {"wood": 10, "stone": 20, "plank": 25, "brick": 25, "gold": 20}, "time": 40.0,
 		"cap": 4, "req": ["mill", "mason"], "desc": "Raise the keep to claim this land for the Crown."},
 }
-const BUILDABLE := ["house", "farm", "store", "dock", "mill", "mason", "well", "graveyard", "tower", "castle"]
+const BUILDABLE := ["house", "farm", "gristmill", "bakery", "smokehouse", "store", "dock", "mill", "mason", "well", "graveyard", "tower", "castle"]
 const SEASON_DAYS := 3
 const SEASONS := ["Spring", "Summer", "Autumn", "Winter"]
-const RES := ["wood", "stone", "plank", "brick", "food", "gold"]
-const RESNAME := {"wood": "wood", "stone": "stone", "plank": "planks", "brick": "blocks", "gold": "gold", "food": "food"}
-const RESCOL := {"wood": "9a6435", "stone": "9a9ea6", "plank": "d6a565", "brick": "c4573a", "food": "d94a3d", "gold": "d8b040"}
+const RES := ["wood", "stone", "plank", "brick", "food", "wheat", "flour", "meat", "gold"]
+const RESNAME := {"wood": "wood", "stone": "stone", "plank": "planks", "brick": "blocks", "gold": "gold", "food": "food", "wheat": "wheat", "flour": "flour", "meat": "venison"}
+const RESCOL := {"wood": "9a6435", "stone": "9a9ea6", "plank": "d6a565", "brick": "c4573a", "food": "d94a3d", "gold": "d8b040", "wheat": "d9b85a", "flour": "e8e0cc", "meat": "a8483a"}
 
 const NAMES := ["Pip", "Bram", "Tilly", "Moss", "Wren", "Fennel", "Juniper", "Rook", "Nettle", "Clover",
 	"Bodkin", "Hazel", "Tansy", "Barley", "Quill", "Dobbin", "Sorrel", "Pim", "Marigold", "Oswin", "Briar",
@@ -48,9 +54,9 @@ const NAMES := ["Pip", "Bram", "Tilly", "Moss", "Wren", "Fennel", "Juniper", "Ro
 const SKIN := ["f2c9a0", "e0ac7e", "c68a5c", "9c6a43", "f5d5b8", "7a4f32"]
 const HAIR := ["3b2414", "6b3e1f", "c98a3a", "e8c56a", "2a2a2a", "a33b1f", "ddd5c8"]
 const JOBCOL := {"none": "c9bca0", "wood": "4f6b35", "stone": "6f7178", "berry": "8a3b2e", "fish": "3c5a78",
-	"farm": "b89a4a", "build": "7a5532", "craft": "a07a32", "guard": "8e2a1e", "bury": "3a3a3a", "child": "b9a98a"}
+	"farm": "b89a4a", "build": "7a5532", "craft": "a07a32", "guard": "8e2a1e", "bury": "3a3a3a", "child": "b9a98a", "hunt": "6a4a2a"}
 const JOBNAME := {"none": "Resting", "wood": "Woodcutter", "stone": "Miner", "berry": "Berry picker",
-	"fish": "Fisher", "farm": "Farmer", "build": "Builder", "craft": "Craftsman", "guard": "Knight", "bury": "Gravedigger", "child": "Child"}
+	"fish": "Fisher", "farm": "Farmer", "build": "Builder", "craft": "Craftsman", "guard": "Knight", "bury": "Gravedigger", "child": "Child", "hunt": "Hunter"}
 
 # Lands of the campaign. Biome cycles: 0 meadow, 1 autumn, 2 moor, 3 winter.
 const LANDS := ["Greenmere", "Ashford Vale", "Highmoor", "Frostmarch", "Ravenholt", "Dunwick Fen", "Thornfield", "Eldermoor",
@@ -113,6 +119,8 @@ const QUESTS := [
 	{"t": "Build a cottage", "h": "Tap Build, place a cottage, then drag villagers onto the blueprint.", "r": {"food": 10}},
 	{"t": "Welcome a newborn", "h": "Happy, well-fed couples with room in a cottage will start a family.", "r": {"gold": 10}},
 	{"t": "Sow and reap a wheat field", "h": "Crops grow from spring to autumn. Nothing grows in winter.", "r": {"stone": 8}},
+	{"t": "Bake 6 loaves of bread", "h": "Build a stone mill and a bakery. Farmers bring wheat, the miller grinds flour, the baker bakes.", "r": {"wood": 10}},
+	{"t": "Hunt a deer", "h": "Deer graze in the woods. Drag a villager onto one to make them a hunter.", "r": {"food": 8}},
 	{"t": "Saw 6 planks", "h": "Build a sawmill and drag a villager onto it.", "r": {"food": 10}},
 	{"t": "Cut 6 stone blocks", "h": "Build a mason's yard and drag a villager onto it.", "r": {"wood": 10}},
 	{"t": "Post a knight at a watchtower", "h": "Knights protect the village from wolves and raiders.", "r": {"food": 10}},
@@ -135,4 +143,6 @@ const REQUESTS := {
 	"bury": "Please, bury our dead.",
 	"field": "Let's plant a wheat field.",
 	"tower": "We need a watchtower to keep us safe.",
+	"bread": "Nothing beats fresh bread. Bake us some loaves!",
+	"hunt": "I'd love some venison. Send out a hunter!",
 }

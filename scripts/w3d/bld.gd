@@ -295,6 +295,9 @@ static func build(type: String, w: int, h: int, opts: Dictionary) -> Dictionary:
 		"castle": _castle(k, out)
 		"farm": _farm(k, out)
 		"dock": _dock(k, out)
+		"gristmill": _gristmill(k, out)
+		"bakery": _bakery(k, out)
+		"smokehouse": _smokehouse(k, out)
 		_:
 			k.boxb(Vector3(w * 0.5, 0, h * 0.5), Vector3(w - 0.3, 0.8, h - 0.3), PLASTER)
 			out.height = 0.8
@@ -978,3 +981,166 @@ static func ship() -> MK:
 	k.box(Vector3(0, 0.85, -0.92), Vector3(0.06, 0.08, 0.06), Color("4a3a20"))
 	k.surface("main")
 	return k
+
+
+# ---------------------------------------------------------------- food buildings
+const BRICK := Color("9a5236")
+const BRICK2 := Color("ab6040")
+
+static func _gristmill(k: MK, out: Dictionary) -> void:
+	# stone tower mill with a conical shingle cap and four sails (sails animated separately)
+	var c := Vector3(1.0, 0, 0.95)
+	var r := 0.6
+	stone_cyl(k, c + Vector3(0, -0.4, 0), r + 0.04, 0.5, 12, 0.14, false)
+	stone_cyl(k, c + Vector3(0, 0.1, 0), r, 0.62, 12, 0.13, false)
+	stone_cyl(k, c + Vector3(0, 0.72, 0), r - 0.05, 0.5, 12, 0.13, true)
+	k.cyl(c + Vector3(0, 1.2, 0), r + 0.04, r + 0.04, 0.05, 12, WOODD, true)
+	k.jit = 0.05
+	k.cone(c + Vector3(0, 1.25, 0), r + 0.1, 0.62, 12, SHINGLE)
+	k.cone(c + Vector3(0, 1.28, 0), r - 0.1, 0.55, 12, SHINGLE2, 0.5)
+	k.jit = 0.04
+	k.box(c + Vector3(0, 1.9, 0), Vector3(0.05, 0.08, 0.05), GOLD)
+	# door and windows on the front
+	k.push_at(c + Vector3(0, 0, r - 0.02))
+	door(k, Vector3(0, 0.1, 0.0), 0.22, 0.4, true)
+	window(k, Vector3(0.0, 0.85, 0), 0.12, 0.14, false, STONE3)
+	k.pop()
+	k.push_at(c + Vector3(r - 0.02, 0, 0), PI * 0.5)
+	window(k, Vector3(0.0, 0.55, 0), 0.11, 0.13, false, STONE3)
+	k.pop()
+	# windshaft boss
+	k.push(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), c + Vector3(0, 1.32, r - 0.02)))
+	k.cyl(Vector3.ZERO, 0.07, 0.06, 0.2, 8, WOODD, true)
+	k.pop()
+	# millstones and flour sacks outside
+	k.cyl(Vector3(1.75, 0, 1.75), 0.16, 0.16, 0.06, 10, STONE2, true, STONE)
+	k.cyl(Vector3(1.75, 0.06, 1.75), 0.15, 0.15, 0.05, 10, STONE, true, STONE3)
+	sack(k, Vector3(0.32, 0, 1.68))
+	sack(k, Vector3(0.48, 0, 1.78))
+	sack(k, Vector3(0.36, 0, 1.86))
+	crate(k, Vector3(1.55, 0, 1.45))
+	out.sails = c + Vector3(0, 1.32, r + 0.12)
+	out.height = 1.95
+
+## four lattice sails around the hub, in the local XY plane (spun about Z)
+static func sails_mesh() -> MK:
+	var k := MK.new(9)
+	var ln := 0.95
+	for i in 4:
+		var a := i * PI * 0.5
+		k.push(Transform3D(Basis(Vector3.FORWARD, a), Vector3.ZERO))
+		k.box(Vector3(0, ln * 0.5, 0), Vector3(0.04, ln, 0.03), WOODD)
+		k.surface("cloth")
+		k.quad(Vector3(0.03, 0.16, 0.0), Vector3(0.2, 0.16, 0.0), Vector3(0.2, ln, 0.0), Vector3(0.03, ln, 0.0), LINEN)
+		k.quad(Vector3(0.2, 0.16, -0.004), Vector3(0.03, 0.16, -0.004), Vector3(0.03, ln, -0.004), Vector3(0.2, ln, -0.004), LINEN.darkened(0.08))
+		k.surface("main")
+		for j in 5:
+			var y := 0.18 + j * (ln - 0.2) / 4.0
+			k.box(Vector3(0.115, y, 0.012), Vector3(0.18, 0.015, 0.012), WOOD)
+		k.box(Vector3(0.2, (ln + 0.16) * 0.5, 0.012), Vector3(0.015, ln - 0.16, 0.012), WOOD)
+		k.pop()
+	k.cyl(Vector3(0, 0, -0.02), 0.06, 0.06, 0.06, 8, IRON)
+	return k
+
+static func _bakery(k: MK, out: Dictionary) -> void:
+	var x0 := 0.18
+	var x1 := 1.3
+	var z0 := 0.35
+	var z1 := 1.5
+	var yb := 0.1
+	var yt := 0.78
+	_plinth(k, x0, z0, x1, z1, yb)
+	k.boxb(Vector3((x0 + x1) * 0.5, yb, (z0 + z1) * 0.5), Vector3(x1 - x0, yt - yb, z1 - z0), PLASTER)
+	k.push_at(Vector3((x0 + x1) * 0.5, 0, z1))
+	timbers(k, (x1 - x0) * 0.5, yb, yt, true, 3)
+	window(k, Vector3(-0.3, 0.48, 0), 0.15, 0.15, true, TIMBER, Color("6a4a2a"))
+	door(k, Vector3(0.2, yb, 0.0), 0.2, 0.42)
+	k.pop()
+	k.push_at(Vector3(x0, 0, (z0 + z1) * 0.5), -PI * 0.5)
+	timbers(k, (z1 - z0) * 0.5, yb, yt, true, 3)
+	window(k, Vector3(0.0, 0.48, 0), 0.14, 0.14, false)
+	k.pop()
+	k.push_at(Vector3((x0 + x1) * 0.5, 0, z0), PI)
+	timbers(k, (x1 - x0) * 0.5, yb, yt, false, 3)
+	k.pop()
+	var rh := 0.5
+	gable_wall(k, x1, z0, z1, yt, rh * 0.8, PLASTER, 1.0)
+	gable_wall(k, x0, z0, z1, yt, rh * 0.8, PLASTER, -1.0)
+	k.jit = 0.06
+	k.gable(Vector3((x0 + x1) * 0.5, yt - 0.03, (z0 + z1) * 0.5), x1 - x0 + 0.24, z1 - z0 + 0.34, rh, SHINGLE, SHINGLE, 0.06, false)
+	k.beam(Vector3(x0 - 0.12, yt - 0.03 + rh + 0.005, (z0 + z1) * 0.5), Vector3(x1 + 0.12, yt - 0.03 + rh + 0.005, (z0 + z1) * 0.5), 0.06, WOODD)
+	k.jit = 0.04
+	# domed brick oven on the side, mouth to the front
+	var oc := Vector3(1.62, 0, 1.08)
+	k.boxb(oc + Vector3(0, -0.2, 0), Vector3(0.66, 0.38, 0.78), STONE3)
+	k.jit = 0.03
+	k.blob(oc + Vector3(0, 0.18, 0), Vector3(0.3, 0.3, 0.36), BRICK, 0.06, 1, BRICK2)
+	k.jit = 0.04
+	k.push_at(oc + Vector3(0, 0.18, 0.34))
+	k.box(Vector3(0, 0.08, 0.0), Vector3(0.22, 0.16, 0.04), STONE2)
+	k.surface("win")
+	k.box(Vector3(0, 0.07, 0.024), Vector3(0.15, 0.11, 0.02), Color("e8902a"))
+	k.surface("main")
+	k.pop()
+	out.chimneys.append(chimney(k, oc + Vector3(0.05, 0, -0.22), 0.3, 0.86))
+	# trestle with loaves and a flour barrel
+	k.boxb(Vector3(0.55, 0, 1.78), Vector3(0.5, 0.18, 0.16), WOODD)
+	for i in 4:
+		k.blob(Vector3(0.38 + i * 0.11, 0.2, 1.78), Vector3(0.05, 0.035, 0.04), Color("c0843e"), 0.08, 0, Color("8a5a28"))
+	barrel(k, Vector3(1.2, 0, 1.78), 0.9)
+	sack(k, Vector3(1.38, 0, 1.86))
+	logpile(k, Vector3(1.75, 0, 0.3), true, 2)
+	out.height = yt + rh
+
+static func _smokehouse(k: MK, out: Dictionary) -> void:
+	var x0 := 0.25
+	var x1 := 1.25
+	var z0 := 0.35
+	var z1 := 1.35
+	var yb := 0.08
+	var yt := 0.82
+	_plinth(k, x0, z0, x1, z1, yb)
+	var dark := Color("5a4230")
+	k.boxb(Vector3((x0 + x1) * 0.5, yb, (z0 + z1) * 0.5), Vector3(x1 - x0, yt - yb, z1 - z0), dark)
+	var n := 9
+	for i in n:
+		var x := x0 + (x1 - x0) * (i + 0.5) / n
+		k.boxb(Vector3(x, yb, z1 + 0.008), Vector3((x1 - x0) / n - 0.012, yt - yb, 0.016), dark.lightened(0.06) if i % 2 == 0 else dark)
+	for p in [Vector3(x0, 0, z0), Vector3(x1, 0, z0), Vector3(x0, 0, z1), Vector3(x1, 0, z1)]:
+		k.boxb(p + Vector3(0, yb, 0), Vector3(0.07, yt - yb, 0.07), WOODD)
+	k.push_at(Vector3((x0 + x1) * 0.5, 0, z1 + 0.016))
+	door(k, Vector3(0, yb, 0.0), 0.24, 0.48)
+	k.pop()
+	# blackened roof with a louvred smoke vent
+	var rh := 0.5
+	gable_wall(k, x1, z0, z1, yt, rh * 0.8, dark, 1.0, false)
+	gable_wall(k, x0, z0, z1, yt, rh * 0.8, dark, -1.0, false)
+	k.jit = 0.06
+	k.gable(Vector3((x0 + x1) * 0.5, yt - 0.03, (z0 + z1) * 0.5), x1 - x0 + 0.24, z1 - z0 + 0.32, rh, SHINGLE2, SHINGLE2, 0.06, false)
+	k.jit = 0.04
+	var vt := Vector3((x0 + x1) * 0.5, yt + rh - 0.06, (z0 + z1) * 0.5)
+	k.boxb(vt, Vector3(0.3, 0.14, 0.24), WOODD)
+	k.gable(vt + Vector3(0, 0.14, 0), 0.4, 0.34, 0.1, SHINGLE, SHINGLE, 0.04, false)
+	out.chimneys.append(vt + Vector3(0, 0.22, 0))
+	# drying rack hung with venison strips
+	var rx0 := 1.45
+	var rx1 := 1.88
+	for x in [rx0, rx1]:
+		k.beam(Vector3(x, 0, 1.0), Vector3(x, 0.62, 1.0), 0.035, WOODD)
+		k.beam(Vector3(x, 0, 1.6), Vector3(x, 0.62, 1.6), 0.035, WOODD)
+	k.beam(Vector3(rx0, 0.6, 1.0), Vector3(rx1, 0.6, 1.0), 0.03, WOOD)
+	k.beam(Vector3(rx0, 0.6, 1.6), Vector3(rx1, 0.6, 1.6), 0.03, WOOD)
+	for i in 5:
+		var z := 1.06 + i * 0.12
+		k.beam(Vector3(rx0, 0.6, z), Vector3(rx1, 0.6, z), 0.015, WOODD)
+		for j in 3:
+			var x := rx0 + 0.09 + j * 0.13
+			k.box(Vector3(x, 0.5 - (i + j) % 2 * 0.03, z), Vector3(0.035, 0.18, 0.012), Color("8a3a2a") if (i + j) % 2 == 0 else Color("6e2e22"))
+	# stretched hide on a frame
+	k.push(Transform3D(Basis(Vector3.RIGHT, -0.3), Vector3(0.75, 0.0, 1.82)))
+	k.box(Vector3(0, 0.25, 0), Vector3(0.48, 0.42, 0.015), Color("a07a52"))
+	k.box(Vector3(0, 0.25, 0.012), Vector3(0.56, 0.03, 0.03), WOODD)
+	k.box(Vector3(0, 0.0, 0.012), Vector3(0.56, 0.03, 0.03), WOODD)
+	k.pop()
+	logpile(k, Vector3(0.2, 0, 1.72), true, 2)
+	out.height = yt + rh + 0.2

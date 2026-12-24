@@ -22,7 +22,7 @@ const LINEN := Color("e2dac4")
 
 static func tunic_for(job: String, idx: int) -> Color:
 	var m := {"none": "b8aa8a", "wood": "4f6b35", "stone": "6f7178", "berry": "8a3b2e", "fish": "3c5a78",
-		"farm": "b89a4a", "build": "7a5532", "craft": "a07a32", "guard": "8e2a1e", "bury": "3a3a3a"}
+		"farm": "b89a4a", "build": "7a5532", "craft": "a07a32", "guard": "8e2a1e", "bury": "3a3a3a", "hunt": "5a4a2a"}
 	if job == "none" or job == "child":
 		var undyed := ["b8aa8a", "a89a7a", "9c8a6c", "8a7a62", "b4a27e"]
 		return Color(undyed[idx % undyed.size()])
@@ -202,6 +202,16 @@ static func tool(name_: String) -> MK:
 			k.disc(Vector3(0, 0.005, 0.05), 0.05, 7, Color("8a2a2a"))
 			k.beam(Vector3(-0.05, 0.01, 0.05), Vector3(0, 0.05, 0.05), 0.008, Color("8a6e44"))
 			k.beam(Vector3(0.05, 0.01, 0.05), Vector3(0, 0.05, 0.05), 0.008, Color("8a6e44"))
+		"bow":
+			var bw := Color("5a3a22")
+			var pts := []
+			for i in 7:
+				var t := -1.0 + i / 3.0
+				pts.append(Vector3(0, -0.02 + t * 0.2, 0.1 - t * t * 0.07))
+			for i in 6:
+				k.beam(pts[i], pts[i + 1], 0.014, bw)
+			k.beam(pts[0], pts[6], 0.003, Color("d8d4c8"))
+			k.box(Vector3(0, -0.02, 0.1), Vector3(0.02, 0.05, 0.022), LEATHER)
 		"sickle":
 			k.beam(Vector3(0, 0.0, -0.02), Vector3(0, -0.02, 0.08), 0.014, hdl)
 			k.beam(Vector3(0, -0.02, 0.08), Vector3(0, 0.03, 0.16), 0.01, STEEL)
@@ -245,6 +255,19 @@ static func carry(type: String) -> MK:
 			k.cyl(Vector3(0, 0.03, 0.1), 0.05, 0.06, 0.06, 7, Color("a08454"), false, null, true)
 			for i in 4:
 				k.blob(Vector3(-0.025 + (i % 2) * 0.05, 0.095, 0.085 + (i / 2) * 0.03), Vector3(0.022, 0.02, 0.022), Color("b03a2a") if i % 2 == 0 else Color("6a8a3a"), 0.1, 0)
+		"meat":
+			k.blob(Vector3(0, 0.08, 0.12), Vector3(0.1, 0.05, 0.06), Color("8a3a2a"), 0.1, 0, Color("6e2a20"))
+			k.blob(Vector3(0.03, 0.1, 0.11), Vector3(0.07, 0.035, 0.05), Color("a8483a"), 0.1, 0)
+			k.beam(Vector3(0.08, 0.08, 0.12), Vector3(0.16, 0.07, 0.12), 0.02, Color("e6dcc6"))
+		"wheat":
+			for i in 5:
+				var x := -0.06 + i * 0.03
+				k.beam(Vector3(x * 0.4, 0.02, 0.12), Vector3(x, 0.24, 0.12), 0.008, Color("c4a24a"))
+				k.blob(Vector3(x, 0.26, 0.12), Vector3(0.012, 0.03, 0.012), Color("d9b450"), 0.1, 0)
+			k.box(Vector3(0, 0.08, 0.12), Vector3(0.06, 0.02, 0.03), Color("8a3a2a"))
+		"flour":
+			k.blob(Vector3(0, 0.07, 0.11), Vector3(0.07, 0.07, 0.055), Color("e8e0cc"), 0.1, 0, Color("c8bea8"))
+			k.cyl(Vector3(0, 0.13, 0.11), 0.02, 0.03, 0.035, 5, Color("d8d0bc"), true)
 		"body":
 			k.push(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0.0, 0.12, 0.13)))
 			_shroud(k, 0.4)

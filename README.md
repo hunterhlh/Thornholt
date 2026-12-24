@@ -33,11 +33,15 @@ The iOS export settings live in `export_presets.cfg`: Team G2FB4HUCCR, iPhone, p
 - **Tap a villager** to open their info bar: name, age, job, what they're doing right now with a progress bar, what they're carrying, and any request. Tapping never interrupts their work. Tap anywhere else to close it. Use < > to flip through villagers, or Follow to keep the camera on them.
 - Every villager has a **job badge** over their head, with a green ring that fills as they finish the current task.
 - **Camera:** drag (with a little momentum) and pinch to zoom, from close-up all the way out to the whole island.
-- **Drag a villager** onto something to give them work. A tree makes them a woodcutter, a rock a quarryman, a bramble a forager, the water a fisher. A blueprint makes them a builder. The sawmill or mason's yard makes them a craftsman. A wheat field makes them a farmer. A watchtower makes them a knight. A body makes them a gravedigger.
+- **Drag a villager** onto something to give them work. A tree makes them a woodcutter, a rock a quarryman, a bramble a forager, the water a fisher. A blueprint makes them a builder. The sawmill or mason's yard makes them a craftsman. A wheat field makes them a farmer. A deer makes them a hunter. A watchtower makes them a knight. A body makes them a gravedigger.
 - **Build**: tap Build, pick a building, drag the blueprint into place, tap **Place**, then drag villagers onto it.
-- **Food**: everyone eats 2 food at dawn. After a second hungry dawn, villagers start dying.
+- **Food**: everyone eats 2 food at dawn. If the larder runs dry they fall back on raw venison and grain. After a second hungry dawn, villagers start dying.
+  - **Bread**: wheat fields grow wheat, not food. A miller at the stone mill (a windmill whose sails spin faster while it works) grinds 2 wheat into 2 flour, and the bakery bakes 1 flour into 2 loaves.
+  - **Hunting**: red deer and stags graze in the wilds. Drag a villager onto a deer to make them a hunter. Hunters stalk close, draw the bow and bring home 3 venison (and sometimes miss, sending the deer bolting). Deer startle if other villagers wander near. The smokehouse turns 1 venison into 2 jerky. Fresh herds wander in from the edge of the map now and then.
+  - Fishing and brambles still give food directly.
 - **Death and burial**: villagers can die from hunger, wolves, outlaws, raiders, lightning, frost and fever. Bodies stay where they fall. Each dawn, every unburied body hurts everyone's spirits. Drag someone onto a body to bury it. With a graveyard, they carry it there for a proper burial (bigger morale boost). Without one, they dig a grave on the spot.
 - **Knights**: post up to 2 knights per watchtower. They make wolves, outlaws and raiders far less deadly.
+- **Long days**: an in-game day is about 4 minutes at 1x.
 - **Forests don't grow back.** A felled tree is gone for good, so woodcutters have to walk further out as the land is cleared. Every land holds well over the timber needed for its castle, with the outer woods far from the manor.
 - **Campaign**: finishing the castle claims the land and founds a colony. Then sail on with 5 settlers. Later lands have fewer trees near the manor, fewer brambles and less stone, slower bramble regrowth, less starting food, more frequent and nastier events, and a pricier castle. The biome cycles through meadow, autumn vale, highland moor and winter march. If every settler dies, you can send new settlers to try that land again.
 - **Seasons**: every land cycles spring, summer, autumn and winter (3 days each).
@@ -47,8 +51,8 @@ The iOS export settings live in `export_presets.cfg`: Team G2FB4HUCCR, iPhone, p
 - **Families**: happy, well-fed villagers marry. Couples with room in a cottage have babies.
   - Children play and can't work until they come of age at 8.
   - Adults age slowly. Elders past 55 work a little slower, and eventually die of old age.
-- **Requests**: now and then a villager asks for something, such as a well, a cottage, a full larder, firewood, fish or a knight. Tap a villager with a gold "!" to see it. Grant it before it expires for gold, cheer, and an inspired villager who works faster for a day.
-- **Trading**: build a dock on the shore. Every couple of days a trader's cog moors there for about a day. Tap the dock to sell goods for gold, buy what you lack, or buy passage for 2 new settlers. The castle now needs gold too.
+- **Requests**: now and then a villager asks for something, such as a well, a cottage, a full larder, firewood, fish, bread, venison or a knight. Tap a villager with a gold "!" to see it. Grant it before it expires for gold, cheer, and an inspired villager who works faster for a day.
+- **Trading**: build a dock on the shore. Every couple of days a trader's cog moors there for about a day. Tap the dock to sell goods for gold, buy what you lack, or buy passage for 2 new settlers. The castle needs gold too, and traders drive a hard bargain: goods sell cheap and buying costs a lot, so gold takes some saving.
 - **Speed**: II and 1x are free. 2x and 4x unlock for 30 minutes per rewarded ad, or forever with the Royal Hourglass. The game saves automatically.
 
 ## Money and retention

@@ -217,3 +217,51 @@ static func pebbles(seed_: int, rc: Array) -> MK:
 		var c: Color = rc[r.randi_range(1, 3)]
 		k.blob(p, Vector3(s, s * 0.6, s), c, 0.25, 0)
 	return k
+
+
+# ---------------------------------------------------------------- deer
+const HIDE := Color("8a5a36")
+const HIDE2 := Color("a87448")
+const BELLY := Color("d8c4a0")
+
+## red deer body + legs, facing +Z, feet at y=0 (shoulder ~0.36). Head is separate.
+static func deer_body(seed_: int) -> MK:
+	var k := MK.new(seed_)
+	k.jit = 0.02
+	k.blob(Vector3(0, 0.3, 0.0), Vector3(0.09, 0.085, 0.2), HIDE, 0.05, 1, HIDE2)
+	k.blob(Vector3(0, 0.26, -0.02), Vector3(0.07, 0.05, 0.15), BELLY, 0.05, 0)
+	k.blob(Vector3(0, 0.33, 0.14), Vector3(0.085, 0.09, 0.09), HIDE, 0.05, 0, HIDE2)
+	k.blob(Vector3(0, 0.33, -0.16), Vector3(0.08, 0.08, 0.07), HIDE, 0.05, 0)
+	k.blob(Vector3(0, 0.33, -0.22), Vector3(0.05, 0.05, 0.035), BELLY, 0.05, 0)
+	k.beam(Vector3(0, 0.36, -0.22), Vector3(0, 0.33, -0.26), 0.03, Color("4a3020"))
+	for sx in [-0.05, 0.05]:
+		for sz in [0.14, -0.15]:
+			var top := Vector3(sx, 0.27, sz)
+			var knee := Vector3(sx, 0.12, sz + (0.01 if sz > 0 else -0.02))
+			k.beam(top, knee, 0.035, HIDE)
+			k.beam(knee, Vector3(sx, 0.0, sz), 0.022, Color("5a3e28"))
+			k.box(Vector3(sx, 0.008, sz + 0.005), Vector3(0.026, 0.016, 0.03), Color("2a2018"))
+	return k
+
+## neck + head, pivot at the base of the neck (local origin), muzzle toward +Z
+static func deer_head(seed_: int, buck: bool) -> MK:
+	var k := MK.new(seed_ + 1)
+	k.jit = 0.02
+	k.beam(Vector3(0, 0.0, 0.0), Vector3(0, 0.15, 0.08), 0.07, HIDE)
+	k.blob(Vector3(0, 0.17, 0.12), Vector3(0.05, 0.05, 0.065), HIDE, 0.05, 0, HIDE2)
+	k.blob(Vector3(0, 0.15, 0.19), Vector3(0.032, 0.03, 0.04), HIDE2, 0.05, 0)
+	k.box(Vector3(0, 0.145, 0.23), Vector3(0.03, 0.025, 0.01), Color("2a2018"))
+	for sx in [-1.0, 1.0]:
+		k.box(Vector3(sx * 0.03, 0.19, 0.15), Vector3(0.012, 0.012, 0.012), Color("1a1410"))
+		k.beam(Vector3(sx * 0.03, 0.21, 0.1), Vector3(sx * 0.075, 0.245, 0.085), 0.025, HIDE2)
+		if buck:
+			var a := Vector3(sx * 0.02, 0.22, 0.1)
+			var b := Vector3(sx * 0.07, 0.36, 0.07)
+			var c := Vector3(sx * 0.1, 0.46, 0.02)
+			var ant := Color("d8c8a8")
+			k.beam(a, b, 0.016, ant)
+			k.beam(b, c, 0.013, ant)
+			k.beam(b + (c - b) * 0.2, b + Vector3(sx * 0.0, 0.08, 0.06), 0.011, ant)
+			k.beam(a + (b - a) * 0.5, a + (b - a) * 0.5 + Vector3(sx * 0.02, 0.04, 0.07), 0.011, ant)
+			k.beam(c, c + Vector3(sx * 0.04, 0.05, 0.0), 0.01, ant)
+	return k

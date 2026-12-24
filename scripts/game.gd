@@ -76,12 +76,19 @@ func _ready() -> void:
 		_run_zoomtest.call_deferred()
 	if "--woodbudget" in OS.get_cmdline_user_args():
 		_run_woodbudget.call_deferred()
+	if "--foodtest" in OS.get_cmdline_user_args():
+		autotest = true
+		_run_foodtest.call_deferred()
 		return
 	if "--dump" in OS.get_cmdline_user_args():
 		_run_dump.call_deferred()
 		return
 	if "--shots" in OS.get_cmdline_user_args():
 		_run_shots.call_deferred()
+		return
+	if "--foodshots" in OS.get_cmdline_user_args():
+		autotest = true
+		_run_foodshots.call_deferred()
 		return
 	if autotest:
 		_run_autotest()
@@ -261,18 +268,20 @@ func new_game(level: int = 0, chronicle: Array = [], settlers: Array = []) -> vo
 	var seed_ := randi()
 	var g := gen_world(seed_, level)
 	Painter.biome = level % 4
-	S = {"v": 1, "seed": seed_, "land": level, "land_name": Defs.LANDS[level % Defs.LANDS.size()] + ("" if level < Defs.LANDS.size() else " %d" % (level / Defs.LANDS.size() + 1)),
+	S = {"v": 2, "seed": seed_, "land": level, "land_name": Defs.LANDS[level % Defs.LANDS.size()] + ("" if level < Defs.LANDS.size() else " %d" % (level / Defs.LANDS.size() + 1)),
 		"chronicle": chronicle, "bodies": [], "field_graves": [], "deaths": 0, "tiles": g.tiles, "nodes": g.nodes, "nid": g.nid, "buildings": [], "villagers": [],
-		"res": {"wood": 10 + 4 * mini(level, 2), "stone": 4 * mini(level, 2), "plank": 0, "brick": 0, "food": maxi(12, 24 - 3 * level), "gold": 10},
+		"res": {"wood": 10 + 4 * mini(level, 2), "stone": 4 * mini(level, 2), "plank": 0, "brick": 0, "food": maxi(12, 24 - 3 * level), "wheat": 0, "flour": 0, "meat": 0, "gold": 10},
 		"requests": [], "next_request": DAY * 1.2, "trader": {"present": false, "dock": 0, "t": 0.0, "next": 0.0, "prices": {}},
 		"births": 0, "trades": 0, "last_season": 0,
-		"st": {"wood": 0, "stone": 0, "food": 0, "plank": 0, "brick": 0, "harvest": 0, "fish": 0, "gold": 0},
+		"st": {"wood": 0, "stone": 0, "food": 0, "plank": 0, "brick": 0, "harvest": 0, "fish": 0, "gold": 0, "wheat": 0, "flour": 0, "meat": 0, "bread": 0, "jerky": 0, "deer": 0},
+		"deer": [], "next_deer": DAY * 0.6,
 		"clock": DAY * 0.05, "morale": 60.0, "hungry": 0, "quest": 0, "next_event": DAY * 0.85, "next_arrive": 30.0,
 		"next_spread": 20.0, "fest_until": 0.0, "shelter_until": 0.0, "fence": 0, "speed": 1, "won": false,
 		"seen_ev": [], "day": 1}
 	var hall := {"id": S.nid, "type": "hall", "x": g.cx - 1, "y": g.cy - 1, "done": true, "prog": 1.0, "have": {}, "pending": {}}
 	S.nid += 1
 	S.buildings.append(hall)
+	_spawn_herd(level)
 	if level > 0:
 		S.quest = 4
 	var n_settlers := 4 if level == 0 else 5
@@ -327,6 +336,17 @@ func spawn_villager(x: float, y: float) -> Dictionary:
 	return v
 
 func after_load() -> void:
+	for k in Defs.RES:
+		if not S.res.has(k):
+			S.res[k] = 0
+	for k in ["wheat", "flour", "meat", "bread", "jerky", "deer"]:
+		if not S.st.has(k):
+			S.st[k] = 0
+	if not S.has("deer"):
+		S.deer = []
+		S.next_deer = S.clock + DAY * 0.5
+	for dr in S.deer:
+		_int_keys(dr, ["id"])
 	NODES.clear()
 	for n in S.nodes:
 		NODES[n.id] = n
@@ -658,6 +678,8 @@ func think(v: Dictionary) -> void:
 				wait(v, 2)
 		"farm":
 			farm_think(v)
+		"hunt":
+			hunt_think(v)
 		"build":
 			build_think(v)
 		"bury":
@@ -815,7 +837,7 @@ func cost_of(t: String) -> Dictionary:
 		c.plank = int(c.plank) + 5 * L
 		c.brick = int(c.brick) + 5 * L
 		c.stone = int(c.stone) + 5 * L
-		c.gold = int(c.get("gold", 20)) + 10 * L
+		c.gold = int(c.get("gold", 20)) + 15 * L
 	return c
 
 func bcost(b: Dictionary) -> Dictionary:
@@ -873,11 +895,19 @@ func craft_act(v: Dictionary) -> void:
 		wait(v, 1)
 		return
 	var inp: String = Defs.B[b.type].craft[0]
-	if S.res[inp] >= 2:
+	if S.res[inp] >= craft_in(b.type):
 		set_work(v, "craft", 5)
 	else:
 		say(v, "Need %s!" % Defs.RESNAME[inp], 2.5)
 		wait(v, 2.5)
+
+func craft_in(t: String) -> int:
+	var c: Array = Defs.B[t].craft
+	return int(c[2]) if c.size() > 2 else 2
+
+func craft_out(t: String) -> int:
+	var c: Array = Defs.B[t].craft
+	return int(c[3]) if c.size() > 3 else 1
 
 func arrive(v: Dictionary) -> void:
 	var task: String = v.task
@@ -887,6 +917,8 @@ func arrive(v: Dictionary) -> void:
 	match task:
 		"wander":
 			wait(v, randf_range(2, 5))
+		"stalk":
+			hunt_think(v)
 		"gather":
 			var n = NODES.get(int(j.get("node", 0)))
 			if not node_ok(n):
@@ -1061,12 +1093,25 @@ func finish_work(v: Dictionary) -> void:
 			if b != null and int(b.get("crop", 0)) == 1:
 				b.grow = minf(1.0, float(b.get("grow", 0.0)) + 0.04)
 			think(v)
+		"shoot":
+			var dr = deer_by_id(int(j.get("deer", 0)))
+			if dr != null and Vector2(dr.x - v.x, dr.y - v.y).length() <= HUNT_RANGE * 1.4 * T and randf() < 0.7:
+				S.deer.erase(dr)
+				S.st.deer = int(S.st.get("deer", 0)) + 1
+				v.carry = {"type": "meat", "n": 3, "site": 0, "fresh": true}
+				burst(Vector2(dr.x, dr.y - 6), Color("a8483a"), 10)
+				say(v, "Got one!", 2.5)
+				shop.count("deer")
+			elif dr != null:
+				_deer_flee(dr, Vector2(v.x, v.y))
+				say(v, "Missed!", 2.0)
+			think(v)
 		"harvest":
 			var b = BLDS.get(int(j.get("b", 0)))
 			if b != null and int(b.get("crop", 0)) == 2:
 				b.crop = 0
 				b.grow = 0.0
-				v.carry = {"type": "food", "n": 9, "site": 0, "fresh": true}
+				v.carry = {"type": "wheat", "n": 9, "site": 0, "fresh": true}
 				S.st.harvest += 1
 				shop.count("harvest")
 				burst(Vector2(v.x, v.y - 6), Color("e8c24a"), 10)
@@ -1075,17 +1120,26 @@ func finish_work(v: Dictionary) -> void:
 			var b = BLDS.get(int(j.get("b", 0)))
 			if b != null:
 				var inp: String = Defs.B[b.type].craft[0]
-				if int(S.res[inp]) < 2:
+				var nin := craft_in(b.type)
+				if int(S.res[inp]) < nin:
 					say(v, "Need %s!" % Defs.RESNAME[inp], 2.5)
 					wait(v, 2.5)
 					return
-				S.res[inp] -= 2
+				S.res[inp] -= nin
 				var out: String = Defs.B[b.type].craft[1]
-				S.res[out] += 1
-				S.st[out] = int(S.st.get(out, 0)) + 1
-				shop.count(out)
+				var nout := craft_out(b.type)
+				S.res[out] += nout
+				S.st[out] = int(S.st.get(out, 0)) + nout
+				var what: String = Defs.RESNAME[out]
+				if b.type == "bakery":
+					S.st.bread = int(S.st.get("bread", 0)) + nout
+					what = "bread"
+				elif b.type == "smokehouse":
+					S.st.jerky = int(S.st.get("jerky", 0)) + nout
+					what = "jerky"
+				shop.count(out, nout)
 				var d := door(b)
-				float_text(Vector2(d.x * T + T * 0.5, d.y * T - 20), "+1 " + Defs.RESNAME[out], Color("fff6c8"))
+				float_text(Vector2(d.x * T + T * 0.5, d.y * T - 20), "+%d %s" % [nout, what], Color("fff6c8"))
 				ui.update_hud()
 			think(v)
 		_:
@@ -1186,6 +1240,7 @@ func sim(dt: float) -> void:
 		var msg: String = ["Spring has come to %s. Time to sow the fields.", "Summer warms %s. Crops grow fast.", "Autumn in %s. Reap the fields and stock up.", "Winter grips %s. Keep firewood and food stored."][si]
 		ui.toast(msg % S.land_name, "bad" if si == 3 else "good")
 	_update_trader(dt)
+	_update_deer(dt)
 	_update_requests()
 	S.next_arrive -= dt
 	if S.next_arrive <= 0.0:
@@ -1307,11 +1362,22 @@ func dawn() -> void:
 	S.day = int(floor(S.clock / DAY)) + 1
 	var pop: int = S.villagers.size()
 	var need := pop * 2
-	if S.res.food >= need:
-		S.res.food -= need
+	var short := maxi(0, need - int(S.res.food))
+	var spare := 0
+	if short > 0:
+		for k in ["meat", "wheat"]:
+			var take := mini(short, int(S.res[k]))
+			S.res[k] -= take
+			short -= take
+			spare += take
+	if short <= 0:
+		S.res.food = maxi(0, int(S.res.food) - (need - spare))
 		S.hungry = 0
-		add_morale(2)
-		ui.toast("Day %d: everyone ate breakfast (%d food)." % [S.day, need])
+		add_morale(2 if spare == 0 else 0)
+		if spare > 0:
+			ui.toast("Day %d: the larder ran low, so villagers ate %d raw venison and grain." % [S.day, spare])
+		else:
+			ui.toast("Day %d: everyone ate breakfast (%d food)." % [S.day, need])
 	else:
 		S.res.food = 0
 		S.hungry = int(S.hungry) + 1
@@ -1556,6 +1622,8 @@ func _req_ok(kind: String) -> bool:
 		"bury": return S.bodies.size() > 0
 		"field": return count_any("farm") == 0
 		"tower": return count_any("tower") == 0 and int(S.day) >= 3
+		"bread": return count_done("bakery") > 0
+		"hunt": return not S.get("deer", []).is_empty() and not _any_job(["hunt"])
 	return false
 
 func count_any(t: String) -> int:
@@ -1580,6 +1648,8 @@ func _req_progress(r: Dictionary) -> Vector2:
 		"bury": return Vector2(1 if S.bodies.is_empty() else 0, 1)
 		"field": return Vector2(count_done("farm"), 1)
 		"tower": return Vector2(count_done("tower"), 1)
+		"bread": return Vector2(int(S.st.get("bread", 0)) - base, tgt)
+		"hunt": return Vector2(int(S.st.get("deer", 0)) - base, tgt)
 	return Vector2(0, 1)
 
 func _update_requests() -> void:
@@ -1617,7 +1687,7 @@ func _update_requests() -> void:
 	var kind: String = kinds.pick_random()
 	var who: Dictionary = askers.pick_random()
 	var pop: int = S.villagers.size()
-	var r := {"kind": kind, "vid": who.id, "text": Defs.REQUESTS[kind], "gold": 10 + randi_range(0, 10) + 5 * int(S.land),
+	var r := {"kind": kind, "vid": who.id, "text": Defs.REQUESTS[kind], "gold": 6 + randi_range(0, 6) + 3 * int(S.land),
 		"expires": S.clock + DAY * 2.5, "base": 0, "target": 1}
 	match kind:
 		"house": r.base = count_done("house")
@@ -1629,6 +1699,12 @@ func _update_requests() -> void:
 		"fish":
 			r.base = int(S.st.get("fish", 0))
 			r.target = 15
+		"bread":
+			r.base = int(S.st.get("bread", 0))
+			r.target = 10
+		"hunt":
+			r.base = int(S.st.get("deer", 0))
+			r.target = 2
 	reqs.append(r)
 	say(who, "I have a request!", 4)
 	ui.toast("%s has a request. Tap them to see it." % who.name)
@@ -1646,7 +1722,8 @@ func request_of(v: Dictionary):
 			return r
 	return null
 
-const TRADE_BASE := {"wood": [4, 10], "stone": [4, 10], "food": [5, 10], "plank": [12, 24], "brick": [12, 24]}
+# [gold you get for selling 5, gold it costs to buy 5]
+const TRADE_BASE := {"wood": [3, 14], "stone": [3, 14], "food": [3, 15], "plank": [8, 32], "brick": [8, 32]}
 
 func dock_building():
 	for b in S.buildings:
@@ -1686,12 +1763,15 @@ func _trader_arrive(dk: Dictionary) -> void:
 		tr.prices = prices
 		ui.toast("A trader's cog has moored at the dock! Tap the dock to trade.", "good")
 
+func settlers_cost() -> int:
+	return 60 + 15 * int(S.land)
+
 func trade(kind: String, res: String, qty: int) -> String:
 	var tr: Dictionary = S.trader
 	if not tr.present:
 		return "The ship has gone."
 	if kind == "settlers":
-		var cost := 40 + 10 * int(S.land)
+		var cost := settlers_cost()
 		if S.res.gold < cost:
 			return "Not enough gold."
 		S.res.gold -= cost
@@ -1988,12 +2068,14 @@ func quest_progress(i: int) -> Vector2:
 		4: return Vector2(count_done("house"), 1)
 		5: return Vector2(mini(int(S.get("births", 0)), 1), 1)
 		6: return Vector2(S.st.harvest, 1)
-		7: return Vector2(S.st.get("plank", 0), 6)
-		8: return Vector2(S.st.get("brick", 0), 6)
-		9: return Vector2(mini(guards(), 1), 1)
-		10: return Vector2(mini(int(S.get("trades", 0)), 1), 1)
-		11: return Vector2(S.villagers.size(), 12)
-		12: return Vector2(count_done("castle"), 1)
+		7: return Vector2(S.st.get("bread", 0), 6)
+		8: return Vector2(mini(int(S.st.get("deer", 0)), 1), 1)
+		9: return Vector2(S.st.get("plank", 0), 6)
+		10: return Vector2(S.st.get("brick", 0), 6)
+		11: return Vector2(mini(guards(), 1), 1)
+		12: return Vector2(mini(int(S.get("trades", 0)), 1), 1)
+		13: return Vector2(S.villagers.size(), 12)
+		14: return Vector2(count_done("castle"), 1)
 	return Vector2(S.villagers.size(), 30)
 
 func _any_job(ts: Array) -> bool:
@@ -2209,6 +2291,9 @@ func resolve_target(w: Vector2, v) -> Dictionary:
 			var lbl: String = ("Farm" if d.get("farm", false) else "Work at " + d.name.to_lower()) + " (%d/%d)" % [n + 1, int(d.max)]
 			return {"kind": "farm" if d.get("farm", false) else "craft", "b": b, "label": lbl, "hl": hl}
 		return {"kind": "none", "b": b, "label": "Take a break", "hl": hl}
+	var dr = deer_at_world(w)
+	if dr != null:
+		return {"kind": "hunt", "deer": dr, "label": "Hunt deer", "hl": {"c": Vector2(dr.x, dr.y), "r": 20.0}}
 	var n = node_at_world(w)
 	if n != null:
 		var hl := {"c": Vector2(n.x * T + T * 0.5, n.y * T + T * 0.4), "r": 18.0}
@@ -2255,6 +2340,7 @@ func drop_villager(v: Dictionary, w: Vector2) -> void:
 		"bury": job = {"t": "bury", "body": int(tg.body.id)}
 		"wood", "stone", "berry": job = {"t": tg.kind, "node": tg.n.id, "ax": tg.n.x, "ay": tg.n.y}
 		"fish": job = {"t": "fish", "wx": tg.wx, "wy": tg.wy, "sx": tg.s.x, "sy": tg.s.y}
+		"hunt": job = {"t": "hunt", "deer": int(tg.deer.id)}
 	if is_child(v):
 		job = {"t": "child"}
 	assign(v, job)
@@ -2264,10 +2350,9 @@ func drop_villager(v: Dictionary, w: Vector2) -> void:
 			say(v, tg.label)
 	else:
 		var lines := {"wood": "To the woods!", "stone": "To the quarry!", "berry": "Off foraging!", "fish": "Gone fishing!",
-			"build": "To the building site!", "craft": "To work!", "farm": "To the fields!", "guard": "For the Crown!", "bury": "Rest now, friend.", "child": "Wheee!"}
+			"build": "To the building site!", "craft": "To work!", "farm": "To the fields!", "guard": "For the Crown!", "bury": "Rest now, friend.", "child": "Wheee!", "hunt": "Happy hunting!"}
 		say(v, lines[job.t], 2.2)
-	sel = {"v": v}
-	ui.show_info(sel)
+	select_villager(v)
 
 # =========================================================== input
 func screen_to_world(p: Vector2) -> Vector2:
@@ -2492,10 +2577,12 @@ func activity_of(v: Dictionary) -> Dictionary:
 			var w: String = v.work
 			var txt: String = {"chop": "Chopping a tree", "mine": "Quarrying stone", "pick": "Picking berries", "fish": "Fishing",
 				"plant": "Sowing seed", "tend": "Tending the crops", "harvest": "Reaping the wheat", "dig": "Digging a grave",
-				"lift": "Lifting the body"}.get(w, "Working")
+				"lift": "Lifting the body", "shoot": "Drawing the bow"}.get(w, "Working")
 			if w == "craft":
 				var b = BLDS.get(int(j.get("b", 0)))
-				txt = "Sawing planks" if b != null and b.type == "mill" else "Cutting stone blocks"
+				var ct: String = b.type if b != null else ""
+				txt = {"mill": "Sawing planks", "mason": "Cutting stone blocks", "gristmill": "Grinding flour",
+					"bakery": "Baking bread", "smokehouse": "Smoking venison into jerky"}.get(ct, "Working")
 			return {"text": txt, "p": p}
 		"construct":
 			var b = BLDS.get(int(j.get("b", 0)))
@@ -2514,7 +2601,7 @@ func activity_of(v: Dictionary) -> Dictionary:
 					return {"text": "Carrying the body to the graveyard", "p": -1.0}
 			var walk_txt: String = {"gather": "Heading to work", "take": "Fetching building materials", "construct": "Going to build",
 				"farm": "Walking to the field", "fish": "Walking to the shore", "home": "Going home for the night", "patrol": "On patrol",
-				"wander": "Strolling about", "lift": "Going to the body", "craft": "Going to the workshop"}.get(task, "Walking")
+				"wander": "Strolling about", "lift": "Going to the body", "craft": "Going to the workshop", "stalk": "Stalking a deer"}.get(task, "Walking")
 			return {"text": walk_txt, "p": -1.0}
 	var bb = v.bubble
 	if bb != null:
@@ -2535,6 +2622,11 @@ func _tap(w: Vector2) -> void:
 	var v = hit_villager(w)
 	if v != null:
 		select_villager(v)
+		return
+	var dr = deer_at_world(w)
+	if dr != null:
+		sel = {"deer": dr}
+		ui.show_info(sel)
 		return
 	var b = building_at_world(w)
 	if b != null:
@@ -2720,7 +2812,7 @@ func _process(delta: float) -> void:
 # =========================================================== overlay (screen-space, over the 3D world)
 const BADGE := {"wood": ["icon", "wood"], "stone": ["icon", "stone"], "berry": ["icon", "food"], "fish": ["art", "fish"],
 	"farm": ["art", "seed"], "build": ["art", "hammer"], "guard": ["art", "sword"], "bury": ["icon", "grave"],
-	"craft": ["icon", "plank"], "none": ["text", "zz"], "child": ["text", "~"]}
+	"craft": ["icon", "plank"], "none": ["text", "zz"], "child": ["text", "~"], "hunt": ["icon", "meat"]}
 
 func _job_badge(pt, c: Vector2, v: Dictionary, selected: bool) -> void:
 	var jt: String = v.job.t
@@ -2735,7 +2827,8 @@ func _job_badge(pt, c: Vector2, v: Dictionary, selected: bool) -> void:
 	var kind: String = spec[1]
 	if jt == "craft":
 		var b = BLDS.get(int(v.job.get("b", 0)))
-		kind = "brick" if b != null and b.type == "mason" else "plank"
+		var ct: String = b.type if b != null else "mill"
+		kind = {"mason": "brick", "gristmill": "flour", "bakery": "food", "smokehouse": "meat"}.get(ct, "plank")
 	var sz := Vector2(r, r) * 1.5
 	match String(spec[0]):
 		"icon":
@@ -2835,7 +2928,7 @@ func _int_keys(d: Dictionary, keys: Array) -> void:
 			d[k] = int(d[k])
 
 func deserialize(o: Dictionary) -> bool:
-	if int(o.get("v", 0)) != 1 or typeof(o.get("tiles")) != TYPE_STRING or String(o.tiles).length() != W * H:
+	if not int(o.get("v", 0)) in [1, 2] or typeof(o.get("tiles")) != TYPE_STRING or String(o.tiles).length() != W * H:
 		return false
 	var tiles := PackedByteArray()
 	tiles.resize(W * H)
@@ -2858,6 +2951,11 @@ func deserialize(o: Dictionary) -> bool:
 	_int_keys(o, ["births", "trades", "last_season"])
 	for r in o.requests:
 		_int_keys(r, ["vid", "gold", "base", "target"])
+	if int(o.get("v", 1)) < 2:
+		# v2 added two goals (bread, hunting) after the wheat field.
+		if int(o.get("quest", 0)) >= 7:
+			o.quest = int(o.quest) + 2
+		o.v = 2
 	if not o.has("land"):
 		o.land = 0
 		o.land_name = Defs.LANDS[0]
@@ -3012,6 +3110,7 @@ func _run_autotest() -> void:
 			finish_work(chopper)
 		print("AUTOTEST: chopped tree gone=", not NODES.has(tid))
 	print("AUTOTEST: activity=", activity_of(vv))
+	select_villager(vv)
 	ui.update_vbar()
 	cycle_villager(1)
 	print("AUTOTEST: cycle selected another=", sel.get("v") != vv)
@@ -3280,6 +3379,8 @@ func _autotest_body() -> void:
 			"wood": S.res.wood = int(rq.target) + 5
 			"planks": S.st.plank = int(rq.base) + int(rq.target)
 			"fish": S.st.fish = int(rq.base) + int(rq.target)
+			"bread": S.st.bread = int(rq.base) + int(rq.target)
+			"hunt": S.st.deer = int(rq.base) + int(rq.target)
 			"bury": S.bodies.clear()
 			_:
 				var t2 := String(rq.kind)
@@ -3717,4 +3818,354 @@ func _run_woodbudget() -> void:
 		var winter_fw := int(ceil(12 * (1.0 if Painter.biome == 3 else 0.5))) * Defs.SEASON_DAYS * 3
 		need += winter_fw
 		print("WOOD land=%d %s biome=%d supply=%d need~%d (firewood %d over 3 winters) ratio=%.2f" % [L, S.land_name, Painter.biome, supply, need, winter_fw, float(supply) / need])
+	get_tree().quit()
+
+
+# =========================================================== deer & hunting
+const HUNT_RANGE := 2.6   # tiles: how close a hunter must get to loose an arrow
+const DEER_SPEED := 13.0
+
+func deer_cap() -> int:
+	return maxi(4, 9 - int(S.get("land", 0)) / 2)
+
+func _deer_tile_ok(x: int, y: int) -> bool:
+	if not _inb(x, y) or S.tiles[y * W + x] != 0:
+		return false
+	if node_at.size() == W * H and (node_at[y * W + x] != 0 or bld_at[y * W + x] != 0):
+		return false
+	var hall: Dictionary = S.buildings[0] if not S.buildings.is_empty() else {"x": W / 2, "y": H / 2}
+	return Vector2(x - (hall.x + 1), y - (hall.y + 1)).length() > 7.0
+
+func _new_deer(x: int, y: int) -> Dictionary:
+	var dr := {"id": S.nid, "x": x * T + T * 0.5, "y": y * T + T * 0.5, "tx": x * T + T * 0.5, "ty": y * T + T * 0.5,
+		"st": "graze", "t": randf_range(1.0, 6.0), "fast": false, "buck": randf() < 0.35}
+	S.nid += 1
+	S.deer.append(dr)
+	return dr
+
+func _spawn_herd(_level: int) -> void:
+	S.deer = []
+	var hall: Dictionary = S.buildings[0]
+	var want := deer_cap()
+	var tries := 0
+	while S.deer.size() < want and tries < 4000:
+		tries += 1
+		# herds of 2-3 a fair walk from the manor
+		var cx := randi_range(2, W - 3)
+		var cy := randi_range(2, H - 3)
+		if Vector2(cx - hall.x, cy - hall.y).length() < 11.0 or S.tiles[cy * W + cx] != 0:
+			continue
+		for k in randi_range(2, 3):
+			var x := cx + randi_range(-2, 2)
+			var y := cy + randi_range(-2, 2)
+			if S.deer.size() < want and _inb(x, y) and S.tiles[y * W + x] == 0:
+				_new_deer(x, y)
+
+func deer_by_id(id: int):
+	for dr in S.get("deer", []):
+		if int(dr.id) == id:
+			return dr
+	return null
+
+func deer_at_world(w: Vector2):
+	var tap: Vector2 = world3d.world_to_screen(w, 0.0)
+	var best = null
+	var bd := 46.0
+	for dr in S.get("deer", []):
+		var mid: Vector2 = world3d.world_to_screen(Vector2(dr.x, dr.y), 0.25)
+		var d := tap.distance_to(mid)
+		if d < bd:
+			bd = d
+			best = dr
+	return best
+
+func _line_ok(a: Vector2, b: Vector2) -> bool:
+	for i in range(1, 6):
+		var p := a.lerp(b, i / 5.0)
+		var x := int(floor(p.x / T))
+		var y := int(floor(p.y / T))
+		if not _inb(x, y) or S.tiles[y * W + x] == 1 or S.tiles[y * W + x] == 3:
+			return false
+	return true
+
+func _deer_flee(dr: Dictionary, from: Vector2) -> void:
+	var away := (Vector2(dr.x, dr.y) - from).normalized()
+	for k in 8:
+		var dir := away.rotated(randf_range(-0.9, 0.9))
+		var tgt := Vector2(dr.x, dr.y) + dir * T * randf_range(4.0, 6.0)
+		var x := int(floor(tgt.x / T))
+		var y := int(floor(tgt.y / T))
+		if _inb(x, y) and S.tiles[y * W + x] == 0 and _line_ok(Vector2(dr.x, dr.y), tgt):
+			dr.tx = tgt.x
+			dr.ty = tgt.y
+			dr.st = "walk"
+			dr.fast = true
+			return
+
+func _update_deer(dt: float) -> void:
+	if not S.has("deer"):
+		return
+	for dr in S.deer:
+		if dr.st == "walk":
+			var to := Vector2(float(dr.tx) - float(dr.x), float(dr.ty) - float(dr.y))
+			var sp := DEER_SPEED * (4.0 if dr.fast else 1.0) * dt
+			if to.length() <= sp:
+				dr.x = dr.tx
+				dr.y = dr.ty
+				dr.st = "graze"
+				dr.fast = false
+				dr.t = randf_range(3.0, 9.0)
+			else:
+				var mv := to.normalized() * sp
+				dr.x = float(dr.x) + mv.x
+				dr.y = float(dr.y) + mv.y
+		else:
+			dr.t = float(dr.t) - dt
+			if dr.t <= 0.0:
+				dr.t = randf_range(2.0, 5.0)
+				var here := Vector2(dr.x, dr.y)
+				for k in 6:
+					var x := int(floor(dr.x / T)) + randi_range(-3, 3)
+					var y := int(floor(dr.y / T)) + randi_range(-3, 3)
+					var tgt := Vector2(x * T + randf_range(6, T - 6), y * T + randf_range(6, T - 6))
+					if _deer_tile_ok(x, y) and _line_ok(here, tgt):
+						dr.tx = tgt.x
+						dr.ty = tgt.y
+						dr.st = "walk"
+						break
+			# startled by anyone who isn't hunting it
+			for v in S.villagers:
+				if v.job.t != "hunt" and v.state != "sleep" and Vector2(v.x - dr.x, v.y - dr.y).length() < T * 1.6:
+					_deer_flee(dr, Vector2(v.x, v.y))
+					break
+	# fresh herds wander in from the wilds now and then
+	if S.clock >= float(S.get("next_deer", 0.0)):
+		S.next_deer = S.clock + DAY * 0.55 * (1.0 + 0.12 * int(S.land))
+		if S.deer.size() < deer_cap():
+			for k in 200:
+				var edge := randi() % 4
+				var x := randi_range(1, W - 2) if edge < 2 else (1 if edge == 2 else W - 2)
+				var y := randi_range(1, H - 2) if edge >= 2 else (1 if edge == 0 else H - 2)
+				if _deer_tile_ok(x, y):
+					_new_deer(x, y)
+					if randf() < 0.7:
+						for k2 in 6:
+							var x2 := x + randi_range(-1, 1)
+							var y2 := y + randi_range(-1, 1)
+							if _deer_tile_ok(x2, y2):
+								_new_deer(x2, y2)
+								break
+					break
+
+func hunt_think(v: Dictionary) -> void:
+	var j: Dictionary = v.job
+	var dr = deer_by_id(int(j.get("deer", 0)))
+	if dr == null:
+		var best = null
+		var bd := INF
+		for o in S.deer:
+			var taken := false
+			for h in S.villagers:
+				if h != v and h.job.t == "hunt" and int(h.job.get("deer", 0)) == int(o.id):
+					taken = true
+					break
+			var d := Vector2(o.x - v.x, o.y - v.y).length_squared() * (4.0 if taken else 1.0)
+			if d < bd:
+				bd = d
+				best = o
+		dr = best
+	if dr == null:
+		say(v, "No deer about...", 3)
+		wait(v, 6)
+		return
+	j.deer = int(dr.id)
+	var dist := Vector2(dr.x - v.x, dr.y - v.y).length()
+	if dist <= HUNT_RANGE * T:
+		v.face = -1.0 if dr.x < v.x else 1.0
+		set_work(v, "shoot", 2.2)
+		return
+	# creep up to a spot a couple of tiles short of the deer
+	var dt := Vector2i(clampi(int(dr.x / T), 0, W - 1), clampi(int(dr.y / T), 0, H - 1))
+	var vt := v_tile(v)
+	var dir := Vector2(vt - dt)
+	dir = dir.normalized() if dir.length() > 0.1 else Vector2.RIGHT
+	for r in [1.6, 1.0, 2.2, 0.0]:
+		var p: Vector2 = Vector2(dt) + dir * float(r)
+		var tx := int(round(p.x))
+		var ty := int(round(p.y))
+		if walkable(tx, ty) and reachable(tx, ty) and walk_to(v, tx, ty, "stalk"):
+			return
+	var s = stand_near(dt.x, dt.y, v)
+	if s != null and walk_to(v, s.x, s.y, "stalk"):
+		return
+	say(v, "Can't reach that deer.", 2.5)
+	j.erase("deer")
+	wait(v, 3)
+
+
+# Bread chain + hunting check.
+func _run_foodtest() -> void:
+	new_game(0)
+	world3d.rebuild()
+	print("FOOD: deer at start=", S.deer.size(), " cap=", deer_cap())
+	for k in ["wood", "stone"]:
+		S.res[k] += 300
+	for t in ["gristmill", "bakery", "smokehouse", "farm"]:
+		print("FOOD: place ", t, " ", _autoplace(t))
+	for b in S.buildings.duplicate():
+		if not b.done:
+			complete_building(b)
+	S.res.wheat = 40
+	var food0: int = S.res.food
+	var vs: Array = S.villagers
+	for t in ["gristmill", "bakery", "smokehouse"]:
+		pass
+	var by := {}
+	for b in S.buildings:
+		by[b.type] = b
+	drop_villager(vs[0], Vector2((by.gristmill.x + 1) * T, (by.gristmill.y + 1) * T))
+	drop_villager(vs[1], Vector2((by.bakery.x + 1) * T, (by.bakery.y + 1) * T))
+	drop_villager(vs[2], Vector2((by.smokehouse.x + 1) * T, (by.smokehouse.y + 1) * T))
+	# hunter: drop onto the nearest deer, aiming at it on screen like a player would
+	var dr: Dictionary = S.deer[0]
+	world3d.focus = Vector2(dr.x, dr.y)
+	world3d.clamp_focus()
+	world3d.sync(0.0)
+	var tg := resolve_target(Vector2(dr.x, dr.y), vs[3])
+	print("FOOD: drop target on deer -> ", tg.kind, " '", tg.label, "'")
+	drop_villager(vs[3], Vector2(dr.x, dr.y))
+	print("FOOD: jobs=", vs.slice(0, 4).map(func(v): return v.job.t))
+	var seen_shoot := false
+	var seen_stalk := false
+	for i in 400:
+		_sim_seconds(1)
+		var a: String = activity_of(vs[3]).text
+		if a == "Drawing the bow":
+			seen_shoot = true
+		if a == "Stalking a deer":
+			seen_stalk = true
+	print("FOOD: after 400s st wheat=%d flour=%d bread=%d deer=%d jerky=%d res=%s" % [int(S.st.get("wheat", 0)), int(S.st.flour), int(S.st.bread), int(S.st.deer), int(S.st.jerky), str(S.res)])
+	print("FOOD: hunter stalked=", seen_stalk, " shot=", seen_shoot, " carry=", vs[3].carry, " deer left=", S.deer.size())
+	print("FOOD: activities miller='%s' baker='%s'" % [activity_of(vs[0]).text, activity_of(vs[1]).text])
+	# deer wander back in over time
+	S.deer.clear()
+	_sim_seconds(int(DAY * 2.5))
+	print("FOOD: deer after clearing + 2.5 days=", S.deer.size())
+	var bad := 0
+	for d2 in S.deer:
+		var x := int(d2.x / T)
+		var y := int(d2.y / T)
+		if not _inb(x, y) or S.tiles[y * W + x] == 1:
+			bad += 1
+	print("FOOD: deer in water/out of bounds=", bad)
+	# dawn: an empty larder falls back on venison and grain
+	S.res.food = 0
+	S.res.meat = 30
+	S.res.wheat = 0
+	var pop: int = S.villagers.size()
+	S.hungry = 0
+	dawn()
+	print("FOOD: dawn with 0 food, 30 venison, pop=%d -> meat=%d hungry=%d" % [pop, int(S.res.meat), int(S.hungry)])
+	# quests 7 and 8
+	print("FOOD: quest bread progress=", quest_progress(7), " hunt progress=", quest_progress(8))
+	# save/load keeps deer and new goods
+	var back = JSON.parse_string(JSON.stringify(serialize()))
+	var nd: int = S.deer.size()
+	var ok := deserialize(back)
+	print("FOOD: reload ok=", ok, " deer ", nd, "->", S.deer.size(), " flour=", S.res.flour)
+	get_tree().quit()
+
+
+func _run_foodshots() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://shots"))
+	new_game()
+	ui.title_root.visible = false
+	for k in ["wood", "stone"]:
+		S.res[k] += 300
+	for t in ["gristmill", "bakery", "smokehouse"]:
+		_autoplace(t)
+	for b in S.buildings.duplicate():
+		if not b.done:
+			complete_building(b)
+	S.res.wheat = 30
+	S.res.meat = 6
+	S.st.harvest = 1
+	S.st.deer = 1
+	var by := {}
+	for b in S.buildings:
+		by[b.type] = b
+	var vs: Array = S.villagers
+	drop_villager(vs[0], Vector2((by.gristmill.x + 1) * T, (by.gristmill.y + 1) * T))
+	drop_villager(vs[1], Vector2((by.bakery.x + 1) * T, (by.bakery.y + 1) * T))
+	drop_villager(vs[2], Vector2((by.smokehouse.x + 1) * T, (by.smokehouse.y + 1) * T))
+	_sim_seconds(20)
+	sel = {}
+	ui.close_vbar()
+	ui.close_info()
+	# frame the three new buildings
+	var c := Vector2.ZERO
+	for t in ["gristmill", "bakery", "smokehouse"]:
+		c += Vector2((by[t].x + 1) * T, (by[t].y + 1) * T)
+	c /= 3.0
+	world3d.focus = c
+	world3d.zoom = 1.25
+	world3d.clamp_focus()
+	await _shot("f1_food_buildings")
+	world3d.focus = Vector2((by.gristmill.x + 1) * T, (by.gristmill.y + 1.2) * T)
+	world3d.zoom = 2.6
+	world3d.clamp_focus()
+	await _shot("f2_mill_close")
+	world3d.focus = Vector2((by.bakery.x + 1) * T, (by.bakery.y + 1.2) * T)
+	await _shot("f3_bakery_close")
+	world3d.focus = Vector2((by.smokehouse.x + 1) * T, (by.smokehouse.y + 1.2) * T)
+	await _shot("f4_smokehouse_close")
+	# a small herd in a clearing with a hunter drawing on one
+	var hall: Dictionary = S.buildings[0]
+	var spot := Vector2i(-1, -1)
+	for r in range(6, 14):
+		for k in 60:
+			var x: int = hall.x + 1 + randi_range(-r, r)
+			var y: int = hall.y + 1 + randi_range(-r, r)
+			var ok := true
+			for dy in range(-1, 2):
+				for dx in range(-2, 3):
+					if not walkable(x + dx, y + dy) or S.tiles[(y + dy) * W + x + dx] != 0:
+						ok = false
+			if ok:
+				spot = Vector2i(x, y)
+				break
+		if spot.x >= 0:
+			break
+	S.deer.clear()
+	var d1 := _new_deer(spot.x, spot.y)
+	d1.buck = true
+	d1.t = 99.0
+	var d2 := _new_deer(spot.x + 1, spot.y)
+	d2.t = 99.0
+	d2.x += 6
+	d2.y += 10
+	var d3 := _new_deer(spot.x - 1, spot.y + 1)
+	d3.t = 99.0
+	var hv: Dictionary = vs[3]
+	hv.x = (spot.x - 1.6) * T + T * 0.5
+	hv.y = (spot.y + 1.6) * T
+	hv.job = {"t": "hunt", "deer": int(d1.id)}
+	hv.face = 1.0
+	set_work(hv, "shoot", 999.0)
+	hv.carry = null
+	for i in 30:
+		_update_deer(0.0)
+	world3d.focus = Vector2(spot.x * T, spot.y * T + 10)
+	world3d.zoom = 2.6
+	world3d.clamp_focus()
+	world3d.sync(0.1)
+	await _shot("f5_hunt")
+	select_villager(hv)
+	await _shot("f6_hunter_bar")
+	ui.close_vbar()
+	sel = {}
+	ui.toggle_tray()
+	await get_tree().create_timer(0.6).timeout
+	ui.tray_scroll.scroll_horizontal = 300
+	await _shot("f7_build_menu")
 	get_tree().quit()

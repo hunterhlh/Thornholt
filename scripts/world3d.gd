@@ -302,6 +302,9 @@ func rebuild() -> void:
 		(vstate[id].root as Node).queue_free()
 		(vstate[id].drop as Node).queue_free()
 	vstate.clear()
+	for id in dstate.keys():
+		(dstate[id].root as Node).queue_free()
+	dstate.clear()
 	bodies_sig = "x"
 	occ_sig = "x"
 	if ship_node != null:
@@ -703,7 +706,11 @@ func _sync_nature(dt: float) -> void:
 		st.amt = amt
 	for id in node_state.keys():
 		if not seen.has(id):
-			_group(String(node_state[id].gk)).dirty = true
+			var gone: Dictionary = node_state[id]
+			var gkey := String(gone.key)
+			if int(gone.stage) == 2 and (gkey.begins_with("broad") or gkey.begins_with("pine") or gkey == "birch") and _nat_count >= 0:
+				_spawn_faller(gkey, gone.xf)
+			_group(String(gone.gk)).dirty = true
 			node_state.erase(id)
 	var dirty: Array = []
 	for gk in nat_groups:
@@ -859,7 +866,7 @@ func _bmesh(type: String, b: Dictionary) -> Dictionary:
 	var r := Bld.build(type, int(d.w), int(d.h), {"seed": variant, "graves": graves})
 	var mk: MK = r.k
 	var mesh := mk.commit(mats)
-	var e := {"mesh": mesh, "chimneys": r.chimneys, "height": r.height, "saw": r.get("saw"), "ship": r.get("ship")}
+	var e := {"mesh": mesh, "chimneys": r.chimneys, "height": r.height, "saw": r.get("saw"), "ship": r.get("ship"), "sails": r.get("sails")}
 	bmesh_cache[key] = e
 	return e
 
@@ -1018,6 +1025,10 @@ func _sync_buildings(dt: float) -> void:
 			var busy := bool(b.get("busy", false)) or busy_set.has(id)
 			var sn: Node3D = st.saw
 			sn.position.y = float(st.saw_y) + (sin(anim * 14.0) * 0.07 if busy else 0.0)
+		if st.get("sails") != null:
+			var busy2 := busy_set.has(id)
+			st.sail_spd = lerpf(float(st.get("sail_spd", 0.3)), 2.2 if busy2 else 0.35, clampf(dt * 0.8, 0.0, 1.0))
+			(st.sails as Node3D).rotation.z += float(st.sail_spd) * dt
 		if type == "farm":
 			_sync_crop(st, b)
 	for id in bstate.keys():
@@ -1036,6 +1047,7 @@ func _apply_done(st: Dictionary, b: Dictionary, done: bool) -> void:
 	st.lights = []
 	var dyn: Array = []
 	st.saw = null
+	st.sails = null
 	if done:
 		mi.material_override = null
 		mi.visible = true
@@ -1054,9 +1066,16 @@ func _apply_done(st: Dictionary, b: Dictionary, done: bool) -> void:
 			st.saw = smi
 			st.saw_y = (e.saw as Vector3).y
 			dyn.append(smi)
+		if e.get("sails") != null:
+			var sm2 := MeshInstance3D.new()
+			sm2.mesh = Bld.sails_mesh().commit({"main": m_solid, "cloth": m_cloth})
+			sm2.position = e.sails
+			holder.add_child(sm2)
+			st.sails = sm2
+			dyn.append(sm2)
 		var type := String(b.type)
 		var d := _bdef(type)
-		if type in ["hall", "house", "castle", "tower", "store", "dock", "mason", "mill"]:
+		if type in ["hall", "house", "castle", "tower", "store", "dock", "mason", "mill", "gristmill", "bakery", "smokehouse"]:
 			var pool := MeshInstance3D.new()
 			var pm := PlaneMesh.new()
 			var r := 1.6 if type in ["hall", "castle"] else 1.1
@@ -1224,6 +1243,7 @@ func _tool_for(job: String, work: String) -> String:
 		"farm": return "sickle" if work == "harvest" else "hoe"
 		"build", "craft": return "hammer"
 		"guard": return "spear"
+		"hunt": return "bow"
 		"bury": return "shovel"
 	return ""
 
@@ -1385,6 +1405,14 @@ func _animate_rig(r: Dictionary, v: Dictionary, dt: float, is_held: bool) -> voi
 					ar = -0.8 - sin(t * 4.0) * 0.35
 					if work == "harvest":
 						ar = -0.5 + sin(t * 5.0) * 0.6
+				"shoot":
+					# bow arm out front, draw hand pulls back, then the loose
+					var cs := fmod(t * 0.9, 1.0)
+					al = -1.5
+					alz = -0.15
+					ar = -1.45 + (0.25 if cs > 0.85 else 0.0)
+					arz = 0.35 - (0.25 * smoothstep(0.0, 0.8, cs) if cs <= 0.85 else 0.0)
+					lean = -0.04
 				"fish":
 					ar = -1.0 + sin(t * 1.3) * 0.06 + (0.25 if fmod(t, 5.0) < 0.3 else 0.0)
 					al = -0.8
@@ -1683,6 +1711,7 @@ func sync(dt: float) -> void:
 	_sync_nature(dt)
 	_sync_buildings(dt)
 	_sync_villagers(dt)
+	_sync_deer(dt)
 	_sync_bodies()
 	_sync_ship()
 	_sync_ghost()
@@ -1702,3 +1731,66 @@ func _perf(dt: float) -> void:
 		(c[1] as Callable).call()
 		out += "%s=%d " % [c[0], Time.get_ticks_usec() - t0]
 	print("perf us: ", out)
+
+
+# ================================================================== deer
+var dstate: Dictionary = {}
+var deer_meshes: Dictionary = {}
+
+func _deer_mesh(key: String) -> ArrayMesh:
+	if not deer_meshes.has(key):
+		var m := {"main": m_solid}
+		match key:
+			"body": deer_meshes[key] = Nature.deer_body(41).commit(m)
+			"head": deer_meshes[key] = Nature.deer_head(41, false).commit(m)
+			"head_buck": deer_meshes[key] = Nature.deer_head(41, true).commit(m)
+	return deer_meshes[key]
+
+func _sync_deer(dt: float) -> void:
+	var S := _S()
+	var seen := {}
+	for dr in S.get("deer", []):
+		var id := int(dr.id)
+		seen[id] = true
+		var st: Dictionary = dstate.get(id, {})
+		if st.is_empty():
+			var root := Node3D.new()
+			misc_root.add_child(root)
+			var body := MeshInstance3D.new()
+			body.mesh = _deer_mesh("body")
+			root.add_child(body)
+			var head := MeshInstance3D.new()
+			head.mesh = _deer_mesh("head_buck" if dr.get("buck", false) else "head")
+			head.position = Vector3(0, 0.34, 0.17)
+			root.add_child(head)
+			st = {"root": root, "body": body, "head": head, "yaw": _h01(id * 1.7) * TAU, "ph": _h01(id * 3.3) * 10.0,
+				"lx": float(dr.x), "ly": float(dr.y), "graze": 0.0, "fade": 0.0}
+			dstate[id] = st
+			root.scale = Vector3(0.01, 0.01, 0.01)
+		var root2: Node3D = st.root
+		var tx := float(dr.x) / T
+		var tz := float(dr.y) / T
+		var mv := Vector2(float(dr.x) - float(st.lx), float(dr.y) - float(st.ly))
+		st.lx = float(dr.x)
+		st.ly = float(dr.y)
+		var spd := mv.length() / maxf(dt, 0.001)
+		if mv.length() > 0.01:
+			st.yaw = lerp_angle(float(st.yaw), atan2(mv.x, mv.y), clampf(dt * 8.0, 0.0, 1.0))
+		var moving := spd > 2.0
+		st.ph = float(st.ph) + dt * (2.0 + spd * 0.35)
+		var bob := absf(sin(float(st.ph) * 2.0)) * (0.03 if spd > 30.0 else 0.012) if moving else 0.0
+		var grazing := not moving and fmod(float(st.ph) * 0.15, 1.0) < 0.6
+		st.graze = lerpf(float(st.graze), 1.0 if grazing else 0.0, clampf(dt * 3.0, 0.0, 1.0))
+		st.fade = minf(1.0, float(st.fade) + dt * 2.0)
+		root2.position = Vector3(tx, _gh(tx, tz) + bob, tz)
+		root2.rotation = Vector3(0, float(st.yaw), 0)
+		var sc := float(st.fade)
+		root2.scale = Vector3(sc, sc, sc) * 1.05
+		var hd: Node3D = st.head
+		hd.rotation = Vector3(lerpf(-0.15, 1.25, float(st.graze)) + sin(float(st.ph) * 0.7) * 0.05, sin(float(st.ph) * 0.37) * 0.25 * (1.0 - float(st.graze)), 0)
+		if spd > 30.0:
+			hd.rotation.x = -0.35
+	for id in dstate.keys():
+		if not seen.has(id):
+			(dstate[id].root as Node).queue_free()
+			dstate.erase(id)
