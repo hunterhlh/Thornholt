@@ -2997,6 +2997,19 @@ func _run_autotest() -> void:
 	var tl: Vector2 = world3d.screen_to_world(Vector2(0, vp.y * 0.5))
 	var tr2: Vector2 = world3d.screen_to_world(Vector2(vp.x, vp.y * 0.5))
 	print("AUTOTEST: min zoom=", world3d.zoom, " view width tiles=", (tr2.x - tl.x) / T, " map W=", W)
+	world3d.zoom = 0.6
+	world3d.focus = Vector2(28 * 32, 21 * 32)
+	for k in 40:
+		world3d.pan_screen(Vector2(0, 120))
+	var top_y: float = world3d.focus.y / 32.0
+	for k in 80:
+		world3d.pan_screen(Vector2(0, -120))
+	var bot_y: float = world3d.focus.y / 32.0
+	for k in 40:
+		world3d.pan_screen(Vector2(120, 0))
+	var left_x: float = world3d.focus.x / 32.0
+	print("AUTOTEST: free pan top_y=", top_y, " bottom_y=", bot_y, " left_x=", left_x, " ok=", top_y < 1.0 and bot_y > 41.0 and left_x < 1.0)
+	world3d.focus = Vector2(28 * 32, 21 * 32)
 	world3d.zoom = 1.7
 	world3d.clamp_focus()
 	var w0: Vector2 = world3d.screen_to_world(vp * 0.5)

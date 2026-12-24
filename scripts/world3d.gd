@@ -385,28 +385,11 @@ func zoom_at(screen_pos: Vector2, factor: float) -> void:
 	clamp_focus()
 
 func clamp_focus() -> void:
-	if cam == null:
-		return
-	_update_cam()
-	var vs := get_viewport().get_visible_rect().size
-	var f3 := Vector3(focus.x / T, 0, focus.y / T)
-	var top := _ray_plane(Vector2(vs.x * 0.5, 0), 0.0)
-	var bot := _ray_plane(Vector2(vs.x * 0.5, vs.y), 0.0)
-	var lft := _ray_plane(Vector2(0, vs.y * 0.5), 0.0)
-	var dt := f3.z - top.z
-	var db := bot.z - f3.z
-	var hw := f3.x - lft.x
-	var margin := 3.0
-	var fx := focus.x / T
-	var fy := focus.y / T
-	if W + margin * 2.0 <= hw * 2.0:
-		fx = W * 0.5
-	else:
-		fx = clampf(fx, hw - margin, W + margin - hw)
-	if H + margin * 2.0 <= dt + db:
-		fy = H * 0.5 + (dt - db) * 0.5
-	else:
-		fy = clampf(fy, dt - margin, H + margin - db)
+	# Keep the point at the centre of the screen over the island (plus a little sea),
+	# so any part of the map, edges included, can be dragged into the middle.
+	var margin := 2.0
+	var fx := clampf(focus.x / T, -margin, W + margin)
+	var fy := clampf(focus.y / T, -margin, H + margin)
 	focus = Vector2(fx * T, fy * T)
 	_update_cam()
 
