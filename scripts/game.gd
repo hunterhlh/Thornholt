@@ -74,6 +74,8 @@ func _ready() -> void:
 	autotest = "--autotest" in OS.get_cmdline_user_args() or "--shots" in OS.get_cmdline_user_args()
 	if "--zoomtest" in OS.get_cmdline_user_args():
 		_run_zoomtest.call_deferred()
+	if "--woodbudget" in OS.get_cmdline_user_args():
+		_run_woodbudget.call_deferred()
 		return
 	if "--dump" in OS.get_cmdline_user_args():
 		_run_dump.call_deferred()
@@ -195,6 +197,24 @@ func gen_world(seed_: int, level: int = 0) -> Dictionary:
 					_gen_add(ctx, "tree", x, y)
 				elif rng.randf() < 0.014 * lush:
 					_gen_add(ctx, "bush", x, y)
+	# Forests no longer regrow, so make sure every land holds enough timber to win.
+	# Any top-up trees go far from the manor, so players have to venture out for them.
+	var want_trees := int((780 + 45 * level) / 6)
+	var have_trees := 0
+	for nd in nodes:
+		if nd.type == "tree":
+			have_trees += 1
+	var tries := 0
+	while have_trees < want_trees and tries < 20000:
+		tries += 1
+		var tx := rng.randi_range(1, W - 2)
+		var ty := rng.randi_range(1, H - 2)
+		if tiles[ty * W + tx] != 0 or occ.has(ty * W + tx) or Vector2(tx - cx, ty - cy).length() < 14.0:
+			continue
+		var before := nodes.size()
+		_gen_add(ctx, "tree", tx, ty)
+		if nodes.size() > before:
+			have_trees += 1
 	for y in range(-5, 6):
 		for x in range(-5, 6):
 			var d := Vector2(x, y).length()
@@ -977,9 +997,8 @@ func finish_work(v: Dictionary) -> void:
 				n.amt = int(n.amt) - 1
 				v.carry = {"type": "wood", "n": 2, "site": 0, "fresh": true}
 				if n.amt <= 0:
-					n.stage = 0
-					n.regrow = Defs.REG1 * regrow_mult()
 					burst(Vector2(n.x * T + T * 0.5, n.y * T + T * 0.5), Color("6aa84f"), 12)
+					remove_node(n)
 			elif k == "mine":
 				var g := mini(2, int(n.amt))
 				n.amt = int(n.amt) - g
@@ -1146,10 +1165,6 @@ func sim(dt: float) -> void:
 			if n.acc >= 11.0 * regrow_mult():
 				n.acc = 0.0
 				n.amt = int(n.amt) + 1
-	S.next_spread -= dt
-	if S.next_spread <= 0.0:
-		S.next_spread = 14.0 * regrow_mult() * (1.0 + 0.15 * int(S.land))
-		spread_forest()
 	for b in S.buildings:
 		if b.type == "farm" and b.done and int(b.get("crop", 0)) == 1:
 			b.grow = float(b.get("grow", 0.0)) + dt / 48.0 * crop_rate()
@@ -1786,9 +1801,8 @@ func event_outcome(e: Dictionary, i: int) -> String:
 				if not trees.is_empty():
 					var c0: Dictionary = trees.pick_random()
 					for n in trees:
-						if Vector2(n.x - c0.x, n.y - c0.y).length() < 2.2:
-							n.stage = 0
-							n.regrow = Defs.REG1 * regrow_mult()
+						if Vector2(n.x - c0.x, n.y - c0.y).length() < 1.6:
+							remove_node(n)
 							hit += 1
 				add_morale(-5)
 				out = "Lightning struck the forest! %d trees burned down." % hit
@@ -2200,7 +2214,7 @@ func resolve_target(w: Vector2, v) -> Dictionary:
 		var hl := {"c": Vector2(n.x * T + T * 0.5, n.y * T + T * 0.4), "r": 18.0}
 		match n.type:
 			"tree":
-				return {"kind": "wood", "n": n, "label": "Chop wood" if int(n.stage) == 2 else "Chop wood (regrowing)", "hl": hl}
+				return {"kind": "wood", "n": n, "label": "Chop wood" if int(n.stage) == 2 else "Chop wood (sapling)", "hl": hl}
 			"rock":
 				return {"kind": "stone", "n": n, "label": "Mine stone", "hl": hl}
 			_:
@@ -2508,6 +2522,11 @@ func activity_of(v: Dictionary) -> Dictionary:
 	return {"text": "Taking a breather", "p": -1.0}
 
 func _tap(w: Vector2) -> void:
+	if sel.has("v"):
+		# Tapping anywhere else dismisses the villager bar.
+		sel = {}
+		follow_v = null
+		ui.close_vbar()
 	var bd = body_at_world(w)
 	if bd != null:
 		sel = {"body": bd}
@@ -2980,6 +2999,18 @@ func _run_autotest() -> void:
 	_touch_down(0, vsp)
 	_touch_up(0, vsp + Vector2(3, 2), false)
 	print("AUTOTEST: tap keeps working state %s->%s work %s->%s job %s->%s selected=%s vbar=%s" % [st0, vv.state, work0, vv.work, job0, vv.job.t, str(sel.get("v") == vv), str(ui.vbar.visible)])
+	_tap(Vector2(-200, -200))
+	print("AUTOTEST: tap away closes bar vbar=", ui.vbar.visible, " sel_empty=", sel.is_empty())
+	var ct: Array = S.nodes.filter(func(n): return n.type == "tree" and int(n.stage) == 2)
+	if not ct.is_empty():
+		var tn: Dictionary = ct[0]
+		var tid: int = int(tn.id)
+		var chopper: Dictionary = S.villagers[0]
+		for k in 3:
+			chopper.job = {"t": "wood", "node": tid}
+			chopper.work = "chop"
+			finish_work(chopper)
+		print("AUTOTEST: chopped tree gone=", not NODES.has(tid))
 	print("AUTOTEST: activity=", activity_of(vv))
 	ui.update_vbar()
 	cycle_villager(1)
@@ -3666,3 +3697,24 @@ func _autoplace(t: String) -> bool:
 					ghost = Vector2i(x, y)
 					return confirm_place()
 	return false
+
+
+# Wood check for the no-regrowth forests: what each land holds vs. what winning it takes.
+func _run_woodbudget() -> void:
+	for L in Defs.LANDS.size():
+		new_game(L)
+		var trees := 0
+		for n in S.nodes:
+			if n.type == "tree":
+				trees += int(n.amt) * 2 if int(n.stage) == 2 else 6
+		var supply: int = trees + int(S.res.wood)
+		var need := 0
+		for bt in ["house", "house", "house", "house", "farm", "farm", "store", "mill", "mason", "well", "graveyard", "tower", "dock"]:
+			var c: Dictionary = cost_of(bt)
+			need += int(c.get("wood", 0))
+		var cc: Dictionary = cost_of("castle")
+		need += int(cc.get("wood", 0)) + 2 * int(cc.get("plank", 0))
+		var winter_fw := int(ceil(12 * (1.0 if Painter.biome == 3 else 0.5))) * Defs.SEASON_DAYS * 3
+		need += winter_fw
+		print("WOOD land=%d %s biome=%d supply=%d need~%d (firewood %d over 3 winters) ratio=%.2f" % [L, S.land_name, Painter.biome, supply, need, winter_fw, float(supply) / need])
+	get_tree().quit()
